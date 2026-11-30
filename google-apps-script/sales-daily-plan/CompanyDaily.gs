@@ -11,7 +11,7 @@ const CD_CATS={
 };
 const CD_HEADERS={
  tasks:['ID','Title','Department','Category','Description','Assignee ID','Assignee','Requester ID','Requester','Requester Department','Status','Request Status','Priority','Due Date','Progress','Result','Related Ref','Updated At','Created At','Created By','Dependency Party','Dependency Details','Reschedule Reason','Rescheduled To'],
- daily:['ID','Date','User ID','Department','AM Status','AM At','Task IDs JSON','PM Status','PM At','Results JSON','Review Status','Manager Comment','Reviewed By','Reviewed At','Late PM Allowed','Late Approved By','Late Approved At','Original Task IDs JSON','Plan Revisions JSON'],
+ daily:['ID','Date','User ID','Department','AM Status','AM At','Task IDs JSON','PM Status','PM At','Results JSON','Review Status','Manager Comment','Reviewed By','Reviewed At','Late PM Allowed','Late Approved By','Late Approved At','Original Task IDs JSON','Plan Revisions JSON','Project AM Review Status','AM Reviewed By','AM Reviewed At','Project AM Edit Requests JSON','Project AM Manager Comment'],
  audit:['When','Actor ID','Action','Entity','Entity ID','Before JSON','After JSON']
 };
 function companyAuthenticate(token){
@@ -49,7 +49,8 @@ function cdDaily(r){let ids=[],results=[],originalTaskIds=[],planRevisions=[];
  try{results=JSON.parse(r[9]||'[]')}catch(_){}
  try{originalTaskIds=JSON.parse(r[17]||'[]')}catch(_){}
  try{planRevisions=JSON.parse(r[18]||'[]')}catch(_){}
- return{id:r[0],date:r[1],userId:r[2],department:r[3],amStatus:r[4],amAt:r[5],taskIds:ids,pmStatus:r[7],pmAt:r[8],results,reviewStatus:r[10],comment:r[11],reviewedBy:r[12],reviewedAt:r[13],latePmAllowed:String(r[14]||'').toUpperCase()==='TRUE',latePmApprovedBy:r[15]||'',latePmApprovedAt:r[16]||'',originalTaskIds:Array.isArray(originalTaskIds)&&originalTaskIds.length?originalTaskIds:ids,planRevisions:Array.isArray(planRevisions)?planRevisions:[]}}
+ let amEditRequests=[];try{amEditRequests=JSON.parse(r[22]||'[]')}catch(_){}
+ return{id:r[0],date:r[1],userId:r[2],department:r[3],amStatus:r[4],amAt:r[5],taskIds:ids,pmStatus:r[7],pmAt:r[8],results,reviewStatus:r[10],comment:r[11],reviewedBy:r[12],reviewedAt:r[13],latePmAllowed:String(r[14]||'').toUpperCase()==='TRUE',latePmApprovedBy:r[15]||'',latePmApprovedAt:r[16]||'',originalTaskIds:Array.isArray(originalTaskIds)&&originalTaskIds.length?originalTaskIds:ids,planRevisions:Array.isArray(planRevisions)?planRevisions:[],amReviewStatus:r[19]||((r[3]==='Project'&&r[4]==='Submitted')?'Pending Review':'Not Submitted'),amReviewedBy:r[20]||'',amReviewedAt:r[21]||'',amEditRequests:Array.isArray(amEditRequests)?amEditRequests:[],amManagerComment:r[23]||''}}
 function cdAudit(ss,a,action,type,id,before,after){cdTab(ss,'audit').appendRow([new Date().toISOString(),a.user_id,action,type,id,JSON.stringify(before||{}).slice(0,6000),JSON.stringify(after||{}).slice(0,6000)])}
 function cdList(ss,a){
  const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r)).filter(t=>cdManager(a,t.department)||String(t.requestedBy)===String(a.user_id)||(String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'));
@@ -116,7 +117,7 @@ function cdSubmitAM(ss,a,p){return cdWithLock(function(){
  if(found&&found.r[4]==='Submitted')throw Error('Morning Plan already submitted');
  const row=found?found.r.slice():[Utilities.getUuid(),date,a.user_id,a.department,'','','','Not Started','','[]','Not Reviewed','','','','FALSE','',''];
  row[4]='Submitted';row[5]=new Date().toISOString();row[6]=JSON.stringify(ids);
- if(a.department==='Project'){row[17]=JSON.stringify(ids);row[18]='[]';}
+ if(a.department==='Project'){row[17]=JSON.stringify(ids);row[18]='[]';row[19]='Pending Review';row[22]='[]';}
  if(found)sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([cdPad(row,CD_HEADERS.daily.length)]);else sh.appendRow(cdPad(row,CD_HEADERS.daily.length));
  cdAudit(ss,a,'MORNING_SUBMITTED','daily',row[0],{},cdDaily(row));return cdDaily(row);
 })}
@@ -144,6 +145,7 @@ function cdAmendProjectPlan(ss,a,p){return cdWithLock(function(){
  if(history.length>=100)throw Error('Plan revision limit reached; contact Admin');
  history.push({at:new Date().toISOString(),actor:a.user_id,action:'ADDED_TASKS',taskIds:newIds,reason});
  row[6]=JSON.stringify(ids);if(!row[17])row[17]=JSON.stringify(existing);row[18]=JSON.stringify(history);
+ row[19]='Pending Review';row[20]='';row[21]='';row[23]='';
  sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([cdPad(row,CD_HEADERS.daily.length)]);
  cdAudit(ss,a,'PROJECT_PLAN_AMENDED','daily',row[0],before,cdDaily(row));
  return cdDaily(row);
@@ -210,12 +212,75 @@ function cdReview(ss,a,p){return cdWithLock(function(){
  const before=cdDaily(found.r),row=found.r.slice();row[10]=p.status;row[11]=cdText(p.comment,1200);row[12]=a.user_id;row[13]=new Date().toISOString();
  sh.getRange(found.n,1,1,17).setValues([row.slice(0,17)]);cdAudit(ss,a,'DAILY_REVIEW','daily',row[0],before,cdDaily(row));return cdDaily(row);
 })}
+function cdProjectAmReview(ss,a,p){return cdWithLock(function(){
+ const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[0]===String(p.id||''));
+ if(!found||found.r[3]!=='Project'||found.r[4]!=='Submitted')throw Error('Submitted Project plan not found');
+ if(!cdManager(a,'Project'))throw Error('Project Manager/Admin permission required');
+ if(!['Reviewed','Changes Requested'].includes(p.status))throw Error('Invalid AM review decision');
+ const before=cdDaily(found.r),row=cdPad(found.r,CD_HEADERS.daily.length);
+ row[19]=p.status;row[20]=a.user_id;row[21]=new Date().toISOString();row[23]=cdText(p.comment,1200);
+ sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([row]);
+ cdAudit(ss,a,'PROJECT_AM_REVIEW','daily',row[0],before,cdDaily(row));
+ return cdDaily(row);
+})}
+function cdProjectRequestAmEdit(ss,a,p){return cdWithLock(function(){
+ if(a.department!=='Project')throw Error('Project account required');
+ const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[0]===String(p.id||'')&&String(x.r[2])===String(a.user_id));
+ if(!found||found.r[3]!=='Project'||found.r[4]!=='Submitted')throw Error('Submitted Project plan not found');
+ if(found.r[7]==='Submitted')throw Error('Evening Result already submitted; contact your manager for corrections');
+ const reason=cdText(p.reason,350);if(!reason)throw Error('Explain why an AM edit is needed');
+ const before=cdDaily(found.r),row=cdPad(found.r,CD_HEADERS.daily.length),requests=before.amEditRequests;
+ if(requests.some(x=>x.status==='Pending'))throw Error('An AM edit request is already awaiting review');
+ if(requests.length>=30)throw Error('Too many prior edit requests; contact Admin');
+ requests.push({id:Utilities.getUuid(),at:new Date().toISOString(),requestedBy:a.user_id,reason,status:'Pending'});
+ row[22]=JSON.stringify(requests);
+ sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([row]);
+ cdAudit(ss,a,'PROJECT_AM_EDIT_REQUEST','daily',row[0],before,cdDaily(row));
+ return cdDaily(row);
+})}
+function cdProjectDecideAmEdit(ss,a,p){return cdWithLock(function(){
+ if(!cdManager(a,'Project'))throw Error('Project Manager/Admin permission required');
+ const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[0]===String(p.id||''));
+ if(!found||found.r[3]!=='Project')throw Error('Project plan not found');
+ if(!['Approved','Rejected'].includes(p.status))throw Error('Invalid request decision');
+ const before=cdDaily(found.r),row=cdPad(found.r,CD_HEADERS.daily.length),requests=before.amEditRequests;
+ const req=requests.find(x=>x.id===String(p.requestId||'')&&x.status==='Pending');
+ if(!req)throw Error('Pending edit request not found');
+ req.status=p.status;req.decidedBy=a.user_id;req.decidedAt=new Date().toISOString();req.decisionNote=cdText(p.comment,500);
+ row[22]=JSON.stringify(requests);
+ sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([row]);
+ cdAudit(ss,a,'PROJECT_AM_EDIT_DECISION','daily',row[0],before,cdDaily(row));
+ return cdDaily(row);
+})}
+function cdProjectSaveAmEdit(ss,a,p){return cdWithLock(function(){
+ if(a.department!=='Project')throw Error('Project account required');
+ const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[0]===String(p.id||'')&&String(x.r[2])===String(a.user_id));
+ if(!found||found.r[3]!=='Project'||found.r[4]!=='Submitted'||found.r[7]==='Submitted')throw Error('Editable Project AM plan not found');
+ const before=cdDaily(found.r),requests=before.amEditRequests;
+ const auth=requests.find(x=>x.status==='Approved'&&!x.usedAt);
+ if(!auth)throw Error('Manager-approved edit request required');
+ const ids=Array.isArray(p.taskIds)?[...new Set(p.taskIds.map(String))]:[];
+ if(!ids.length||ids.length>40)throw Error('Choose 1–40 tasks');
+ const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r));
+ if(ids.some(id=>!tasks.some(t=>t.id===id&&t.department==='Project'&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&t.status!=='Cancelled')))throw Error('Only approved tasks assigned to you may be used');
+ const row=cdPad(found.r,CD_HEADERS.daily.length);
+ const history=before.planRevisions;if(history.length>=100)throw Error('Revision history full');
+ history.push({at:new Date().toISOString(),actor:a.user_id,action:'MANAGER_APPROVED_AM_EDIT',beforeTaskIds:before.taskIds,taskIds:ids,requestId:auth.id,reason:auth.reason});
+ auth.usedAt=new Date().toISOString();row[6]=JSON.stringify(ids);row[18]=JSON.stringify(history);row[22]=JSON.stringify(requests);
+ row[19]='Pending Review';row[20]='';row[21]='';row[23]='';
+ sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([row]);
+ cdAudit(ss,a,'PROJECT_AM_EDIT_SAVED','daily',row[0],before,cdDaily(row));return cdDaily(row);
+})}
 function companyDispatch(ss,a,action,p){
  if(action==='company_list')return cdList(ss,a);
  if(action==='company_save_task')return cdSaveTask(ss,a,p);
  if(action==='company_decide_request')return cdDecide(ss,a,p);
  if(action==='company_submit_am')return cdSubmitAM(ss,a,p);
  if(action==='company_amend_project_plan')return cdAmendProjectPlan(ss,a,p);
+ if(action==='company_project_am_review')return cdProjectAmReview(ss,a,p);
+ if(action==='company_project_request_am_edit')return cdProjectRequestAmEdit(ss,a,p);
+ if(action==='company_project_decide_am_edit')return cdProjectDecideAmEdit(ss,a,p);
+ if(action==='company_project_save_am_edit')return cdProjectSaveAmEdit(ss,a,p);
  if(action==='company_submit_pm')return cdSubmitPM(ss,a,p);
  if(action==='company_review')return cdReview(ss,a,p);
  if(action==='company_allow_late_pm')return cdAllowLatePM(ss,a,p);
