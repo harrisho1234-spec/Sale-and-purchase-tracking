@@ -19,12 +19,15 @@ function companyAuthenticate(token){
  const props=PropertiesService.getScriptProperties(),url=props.getProperty('SUPABASE_URL'),key=props.getProperty('SUPABASE_ANON_KEY');
  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url||'')||!key)throw Error('Authentication not configured');
  const headers={Authorization:'Bearer '+token,apikey:key};
- const user=UrlFetchApp.fetch(url+'/auth/v1/user',{headers,muteHttpExceptions:true});
- if(user.getResponseCode()!==200)throw Error('Session expired');
+ // Authorize through an authenticated SECURITY DEFINER RPC. It resolves
+ // auth.uid() from the supplied JWT and requires an active app_users account.
+ // Supabase's /auth/v1/user endpoint intermittently returns 403 for requests
+ // originating in Google Apps Script even when this same user's RPC succeeds.
+ // The browser->Edge function also checks get_company_daily_connection().
  const access=UrlFetchApp.fetch(url+'/rest/v1/rpc/get_company_daily_access',{method:'post',contentType:'application/json',headers,payload:'{}',muteHttpExceptions:true});
- if(access.getResponseCode()!==200)throw Error('Daily Work access denied');
- const a=JSON.parse(access.getContentText()),u=JSON.parse(user.getContentText());
- if(String(a.user_id)!==String(u.id))throw Error('Authentication mismatch');
+ if(access.getResponseCode()!==200)throw Error(access.getResponseCode()===401?'Session expired or invalid':'Daily Work access denied ('+access.getResponseCode()+')');
+ const a=JSON.parse(access.getContentText());
+ if(!a||!a.user_id||!a.department||!a.role)throw Error('Invalid Daily Work authorization response');
  return a;
 }
 function cdTab(ss,k){const name='Company Daily '+(k==='tasks'?'Tasks':k==='daily'?'Reports':'Audit');
