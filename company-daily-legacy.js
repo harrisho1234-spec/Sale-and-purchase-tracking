@@ -325,6 +325,17 @@ function reportPanel(f){
 }
 window.companyLegacyReportPage=delta=>{VIEW.reportPage=Math.max(1,(VIEW.reportPage||1)+Number(delta||0));window.companyDailyLegacyRender?.()};
 
+async function loadRange(start,end){
+ if(!salesAccess())return {loaded:0,errors:[]};
+ if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start>end)
+  throw Error('Choose a valid From and To date');
+ const results=await query('sales-daily-google-proxy','read',{start,end});
+ const previous=new Map(S.salesReports.map(r=>[r.sourceId,r]));
+ for(const row of results.reports||[]){const normalized=salesNormalizeReport(row);previous.set(normalized.sourceId,normalized)}
+ S.salesReports=[...previous.values()];
+ S.salesCoverage.push([start,end]);S.loaded.salesReports=true;S.errors.salesReports='';
+ return {loaded:(results.reports||[]).length,errors:[]};
+}
 async function loadPeriod(f){
  if(!canSales())return;
  const year=Number(f.year);if(!Number.isInteger(year)||year<2020||year>2100)throw Error('Choose a valid year');
@@ -364,7 +375,7 @@ async function use(source,itemId){
   if(typeof window.addMarketingTodoToDaily==='function')window.addMarketingTodoToDaily(task.id);
  }
 }
-window.LICompanyDailyLegacy={S,load,daily,tasksPanel,reportPanel,loadPeriod,authorized};
+window.LICompanyDailyLegacy={S,load,daily,tasksPanel,reportPanel,loadPeriod,loadRange,authorized};
 window.companyDailyLegacyOpen=open;
 window.companyDailyLegacyUse=use;
 })();
