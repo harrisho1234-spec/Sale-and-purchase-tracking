@@ -60,6 +60,41 @@ function cdList(ss,a){
  const daily=cdRows(cdTab(ss,'daily')).filter(x=>String(x.r[2])===String(a.user_id)||cdManager(a,x.r[3])).map(x=>cdDaily(x.r));
  return{tasks,daily,staff:a.staff||[],categories:CD_CATS,actor:{id:a.user_id,name:a.name,department:a.department,role:a.role,canReview:a.can_review,allDepartments:a.all_departments}};
 }
+function cdProjectTaskHistory(ss,a,p){
+ const id=cdRaw(p.id,80);
+ if(!id)throw Error('Task ID required');
+ const taskRow=cdRows(cdTab(ss,'tasks')).find(x=>x.r[0]===id);
+ if(!taskRow)throw Error('Task not found');
+ const task=cdTask(taskRow.r);
+ if(task.department!=='Project')throw Error('Project task history only');
+ if(!cdManager(a,'Project')&&!(task.requestStatus==='Approved'&&String(task.assigneeId)===String(a.user_id)))
+   throw Error('No permission to view this task history');
+ const sh=cdTab(ss,'audit'),last=sh.getLastRow();
+ if(last<2)return {taskId:id,history:[],total:0};
+ // Read only the action / target columns first; load full snapshots only for matches.
+ const end=last-1,selected=[];
+ const batch=600;
+ for(let pos=end;pos>=1;pos-=batch){
+  const count=Math.min(batch,pos),from=pos-count+1;
+  const vals=sh.getRange(from+1,3,count,3).getDisplayValues();
+  for(let i=count-1;i>=0;i--){
+   if(vals[i][1]==='task'&&vals[i][2]===id)selected.push(from+i+1);
+  }
+ }
+ const entries=selected.slice(0,60).map(n=>{
+  const r=sh.getRange(n,1,1,7).getDisplayValues()[0];
+  let before={},after={};
+  try{before=JSON.parse(r[5]||'{}')}catch(_){}
+  try{after=JSON.parse(r[6]||'{}')}catch(_){}
+  const changes={};
+  ['title','status','progress','priority','dueDate','result','relatedRef','dependencyParty','dependencyDetails','rescheduleReason','rescheduledTo'].forEach(field=>{
+   const prev=before[field]??'',next=after[field]??'';
+   if(String(prev)!==String(next))changes[field]={from:prev,to:next};
+  });
+  return {at:r[0],actorId:r[1],action:r[2],changes};
+ });
+ return {taskId:id,history:entries,total:selected.length,limited:selected.length>60};
+}
 function cdWithLock(callback){const lock=LockService.getScriptLock();lock.waitLock(15000);try{return callback()}finally{SpreadsheetApp.flush();lock.releaseLock()}}
 function cdSaveTask(ss,a,p){return cdWithLock(function(){
  const id=cdRaw(p.id,80),sh=cdTab(ss,'tasks'),found=cdRows(sh).find(x=>x.r[0]===id);
@@ -277,6 +312,7 @@ function cdProjectSaveAmEdit(ss,a,p){return cdWithLock(function(){
 function companyDispatch(ss,a,action,p){
  if(action==='company_list')return cdList(ss,a);
  if(action==='company_save_task')return cdSaveTask(ss,a,p);
+ if(action==='company_project_task_history')return cdProjectTaskHistory(ss,a,p);
  if(action==='company_decide_request')return cdDecide(ss,a,p);
  if(action==='company_submit_am')return cdSubmitAM(ss,a,p);
  if(action==='company_amend_project_plan')return cdAmendProjectPlan(ss,a,p);
