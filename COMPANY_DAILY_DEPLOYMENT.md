@@ -128,3 +128,20 @@ create and add a second task with a reason, confirm original versus additional
 in the UI, submit a PM result with Waiting on Others and follow-up date, review
 as Project Manager/Admin, and inspect the Company Daily Audit tab. Validate that
 Sales and Marketing daily submissions still work.
+
+## Project Coordinator approvals and edit requests — 30 November 2026
+
+The new `CompanyDaily.gs` adds five columns to the **existing Company Daily Reports** sheet (in place, without removing earlier columns): `Project AM Review Status`, `AM Reviewed By`, `AM Reviewed At`, `Project AM Edit Requests JSON`, `Project AM Manager Comment`.
+
+Deploy **the new Code.gs companion file `CompanyDaily.gs` only**, to the same bound Apps Script project and **existing web-app deployment**: paste the full updated `google-apps-script/sales-daily-plan/CompanyDaily.gs` contents, save, and select **Deploy → Manage deployments → Edit → New version → Deploy**. Keep original deployment ID and URL. **Do not replace `Code.gs` or recreate the Google spreadsheet.** The deployed Supabase proxy already allows the new actions.
+
+Project daily workflow:
+1. Staff submit Morning Plan for management review; original task IDs remain immutable in history.
+2. Admin/Super Admin (or authorized Project Manager) opens **Daily Work → Approvals** and reviews AM separately from Evening Result.
+3. After submission and before the Evening Result, Project staff can request an AM edit with a reason. Management approves or rejects it in Approvals.
+4. If approved, staff can check/uncheck eligible tasks and **Save Approved Morning Plan Changes** once. The original list, edited list, request, reviewer and audit entries remain preserved. The revised AM plan returns to **Pending Review**.
+5. A Project Evening Result is submitted for separate manager review. For corrections, management can request Evening Changes using the existing PM review path.
+
+The new review and edit requests are **not active** until the latest `CompanyDaily.gs` is saved and deployed. The frontend and Supabase proxy have already been updated. The old Project and Sales daily data are not migrated or deleted. Existing Project AM submissions show pending review until processed by management.
+
+**Verification:** sign in as one Project Coordinator to submit AM and request an edit; sign in as Admin to approve edit and review AM; return to Project account and save revised AM; submit PM; return to Admin to review PM. Check the **Company Daily Audit** sheet and confirm Sales/Marketing daily workflow unchanged.
