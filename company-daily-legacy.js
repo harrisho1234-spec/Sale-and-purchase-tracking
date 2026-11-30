@@ -327,7 +327,7 @@ window.companyLegacyReportPage=delta=>{VIEW.reportPage=Math.max(1,(VIEW.reportPa
 
 async function loadRange(start,end){
  if(!salesAccess())return {loaded:0,errors:[]};
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start>end)
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end)
   throw Error('Choose a valid From and To date');
  const results=await query('sales-daily-google-proxy','read',{start,end});
  const previous=new Map(S.salesReports.map(r=>[r.sourceId,r]));
