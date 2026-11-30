@@ -145,3 +145,9 @@ Project daily workflow:
 The new review and edit requests are **not active** until the latest `CompanyDaily.gs` is saved and deployed. The frontend and Supabase proxy have already been updated. The old Project and Sales daily data are not migrated or deleted. Existing Project AM submissions show pending review until processed by management.
 
 **Verification:** sign in as one Project Coordinator to submit AM and request an edit; sign in as Admin to approve edit and review AM; return to Project account and save revised AM; submit PM; return to Admin to review PM. Check the **Company Daily Audit** sheet and confirm Sales/Marketing daily workflow unchanged.
+
+## Project To-Do Quick Update & History — 30 November 2026
+
+The Project Coordinator's **To-Do** tab now offers **Quick Update**, **History**, and **Details** on every personal To-Do. Quick Update uses the existing `company_save_task` backend, preserving title, assignment, linked plan references and other fields while updating status, progress, work result, dependencies and next follow-up. The history button uses the new read-only `company_project_task_history` action to show previous updates, editor and before/after field values from the existing **Company Daily Audit** tab (up to 60 latest events). It is restricted to the approved Project assignee or an authorized Project manager.
+
+The GitHub frontend and the Supabase proxy (function v7) are deployed. **History requires the updated Apps Script**: replace the existing `CompanyDaily.gs` file in the SAME Apps Script project with the latest GitHub version, save, then **Deploy → Manage deployments → Edit → New version → Deploy**. Keep the deployment ID and web app URL unchanged. Quick Update can already save using the existing `company_save_task` action; the History action won't work until this deployment. No data deletion or schema migration is required.
