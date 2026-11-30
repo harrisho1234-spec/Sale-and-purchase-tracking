@@ -609,6 +609,13 @@ window.companyDailyTab=tab=>{
  const valid=manager?['Team Daily Review','Tasks','Approvals']:
    projectMode()?['My Daily','To-Do','Support Requests']:['My Daily','Tasks','Support Requests'];
  if(!valid.includes(tab))return;
+ // Use the same main Approvals center for Sales and Project.
+ // For department reviewers without approvals.view, retain the existing
+ // department-only review screen instead of granting new permissions.
+ if(tab==='Approvals'&&manager&&typeof window.hasAppPermission==='function'&&
+    window.hasAppPermission('approvals.view')&&typeof window.openApprovalType==='function'){
+   window.openApprovalType('daily');return;
+ }
  S.tab=tab;render();
 };
 window.companyDailyDepartment=value=>{
