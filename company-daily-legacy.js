@@ -208,13 +208,14 @@ function compactTable(){
   const action=mine&&staffSales()&&t.source==='sales'||mine&&staffMarketing()&&t.source==='marketing'?
     '<button class="text-xs font-semibold text-amber-800 underline underline-offset-2" onclick="companyDailyLegacyUse(\''+esc(t.source)+'\',\''+esc(t.id)+'\')">Add to Plan</button>':
     '<button class="text-xs font-semibold text-amber-800 underline underline-offset-2" onclick="companyDailyLegacyOpen(\''+target+'\')">Open</button>';
+  const adminDelete=['admin','super_admin'].includes(role())&&t.source==='sales'?'<button class="ml-3 text-xs text-red-700 underline" onclick="companyLegacyDeleteSalesTodo(\''+esc(t.id)+'\')">Delete</button>':'';
   return '<tr class="border-b last:border-0 hover:bg-stone-50 align-top">'+
    '<td class="px-3 py-3"><div class="li-company-task-title font-semibold text-xs break-words max-w-[350px]" lang="auto">'+esc(t.title||'Untitled task')+'</div><div class="text-[10px] text-stone-400">'+esc(t.priority||'No priority')+'</div></td>'+
    '<td class="px-3 py-3 text-xs">'+esc(t.department)+'</td>'+
    '<td class="px-3 py-3 text-xs">'+esc(t.isBacklog?'Awaiting staff setup':t.assignee||'Unassigned')+'</td>'+
    '<td class="px-3 py-3">'+statusTag(t)+'</td>'+
    '<td class="px-3 py-3 text-xs whitespace-nowrap">'+esc(t.dueDate||'—')+'</td>'+
-   '<td class="px-3 py-3 whitespace-nowrap">'+action+'</td></tr>';
+   '<td class="px-3 py-3 whitespace-nowrap">'+action+adminDelete+'</td></tr>';
  }).join('');
  return '<div class="flex justify-between items-center gap-2 flex-wrap"><p class="text-xs font-semibold text-stone-600">'+all.length+' matching tasks · Showing '+(all.length?(VIEW.page-1)*VIEW.perPage+1:0)+'–'+Math.min(all.length,VIEW.page*VIEW.perPage)+'</p>'+
  (VIEW.department!=='All'||VIEW.person!=='All'||VIEW.status!=='Active'||VIEW.priority!=='All'||VIEW.search?
@@ -249,6 +250,19 @@ function tasksPanel(){
  '<p class="text-xs text-stone-500">Separate assigned staff work from Marketing tasks awaiting account setup. Update work in its original department module.</p>'+
  scopeButtons()+overview()+controls()+compactTable()+'</section>';
 }
+window.companyLegacyDeleteSalesTodo=async id=>{
+ if(!['admin','super_admin'].includes(role())||!canSales())return alert('Admin access required');
+ const task=S.salesTodos.find(x=>String(x.id)===String(id));
+ if(!task)return alert('Sales task not found');
+ if(!confirm('Delete Sales To-Do?\n\n'+(task.title||'Untitled')+'\n\nThe original To-Do will be removed; audit retained. Submitted Daily Plans are not deleted.'))return;
+ if(prompt('Type DELETE to confirm Sales To-Do removal:')!=='DELETE')return;
+ try{
+  await query('sales-daily-google-proxy','todo_delete',{id});
+  await load();
+  window.companyDailyLegacyRender?.();
+  alert('Sales To-Do deleted. Audit retained.');
+ }catch(e){alert('Could not delete Sales To-Do: '+e.message)}
+};
 window.companyLegacyFilter=(field,value)=>{
  if(!Object.prototype.hasOwnProperty.call(VIEW,field))return;
  VIEW[field]=field==='perPage'?Math.min(40,Math.max(10,Number(value)||10)):value;
