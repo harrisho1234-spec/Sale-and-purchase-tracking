@@ -105,13 +105,13 @@ function managerTeamReview(){
  })),...project.filter(r=>matches(r.date,r.userId)).map(r=>({
   key:'project:'+r.id,department:'Project',name:managerName(r.userId),personId:r.userId,
   date:r.date,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',
-  review:r.amReviewStatus||'Pending Review',tasks:(r.taskIds||[]).map(id=>({title:taskById(id)?.title||'Archived task'})),source:'project'
+  review:r.pmStatus==='Submitted'?(r.reviewStatus||'Not Reviewed'):(r.amReviewStatus||'Pending Review'),tasks:(r.taskIds||[]).map(id=>({title:taskById(id)?.title||'Archived task'})),source:'project'
  }))].sort((a,b)=>b.date.localeCompare(a.date)||a.department.localeCompare(b.department)||a.name.localeCompare(b.name));
  const recentEnd=to;const recentDate=new Date(recentEnd+'T12:00:00Z');recentDate.setUTCDate(recentDate.getUTCDate()-6);
  const last7=recentDate.toISOString().slice(0,10);
  const allRecent=[...sales.filter(r=>r.workDate>=last7&&r.workDate<=recentEnd).map(r=>({date:r.workDate,personId:r.staffId,am:r.morningDone,pm:r.eveningDone,department:'Sales'})),
   ...project.filter(r=>r.date>=last7&&r.date<=recentEnd).map(r=>({date:r.date,personId:r.userId,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',department:'Project'}))];
- const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late',0],['Awaiting manager review',daily.filter(x=>x.pm&&x.review!=='Reviewed').length],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
+ const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late','—'],['Awaiting manager review',daily.filter(x=>x.pm&&x.review!=='Reviewed').length],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
  const employees=[...new Map([...sales.map(r=>({id:r.staffId,name:r.staffName,department:'Sales'})),
  ...S.staff.filter(x=>x.department==='Project'&&allowedDepartment('Project'))].filter(x=>x.id).map(x=>[x.department+'|'+x.id,x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
  const staffStats=employees.map(e=>{
