@@ -333,7 +333,7 @@ async function use(source,itemId){
   if(typeof window.addMarketingTodoToDaily==='function')window.addMarketingTodoToDaily(task.id);
  }
 }
-window.LICompanyDailyLegacy={S,load,daily,tasksPanel,reportPanel,loadPeriod};
+window.LICompanyDailyLegacy={S,load,daily,tasksPanel,reportPanel,loadPeriod,authorized};
 window.companyDailyLegacyOpen=open;
 window.companyDailyLegacyUse=use;
 })();
