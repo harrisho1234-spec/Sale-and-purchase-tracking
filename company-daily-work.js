@@ -7,7 +7,7 @@ const authorizedRoles=new Set(['sales','manager','marketing','marketing_manager'
 const h=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const root=()=>document.getElementById('content');
 const today=()=>{const dt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(dt)?dt:new Date().toISOString().slice(0,10)};
-const S={tasks:[],daily:[],staff:[],categories:{},actor:null,ready:false,loading:false,tab:'My Daily',date:today(),selected:[],reportDepartment:'All',reportYear:String(new Date().getFullYear()),reportQuarter:'All',reportMonth:'All',reportEmployee:'All',search:'',todoSearch:'',todoStatus:'Open',todoPriority:'All',todoSort:'Due date',managerDepartment:'All',error:''};
+const S={tasks:[],daily:[],staff:[],categories:{},actor:null,ready:false,loading:false,tab:'My Daily',date:today(),selected:[],reportDepartment:'All',reportYear:String(new Date().getFullYear()),reportQuarter:'All',reportMonth:'All',reportEmployee:'All',search:'',todoSearch:'',todoStatus:'Open',todoPriority:'All',todoSort:'Due date',managerDepartment:'All',reviewPerson:'All',reviewFrom:'',reviewTo:'',reviewPage:1,error:''};
 const btn='rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-stone-50';
 const solid='rounded-lg px-3 py-2 text-xs font-semibold bg-[#211d18] text-white';
 const projectMode=()=>String(state?.profile?.role||'')==='project';
@@ -98,7 +98,7 @@ function managerTeamReview(){
  const project=S.daily.filter(r=>r.department==='Project'&&allowedDepartment('Project'));
  const managerName=id=>S.staff.find(x=>String(x.id)===String(id))?.name||'Project staff';
  const from=S.reviewFrom||S.date,to=S.reviewTo||S.date;
- const matches=(d,uid)=>d>=from&&d<=to&&(S.reviewPerson==='All'||String(uid)===S.reviewPerson);
+ const matches=(d,uid)=>d>=from&&d<=to&&(!S.reviewPerson||S.reviewPerson==='All'||String(uid)===String(S.reviewPerson));
  const daily=[...sales.filter(r=>matches(r.workDate,r.staffId)).map(r=>({
   key:'sales:'+r.sourceId,department:'Sales',name:r.staffName||'Sales staff',personId:r.staffId,
   date:r.workDate,am:r.morningDone,pm:r.eveningDone,review:r.reviewStatus||'',tasks:r.results||[],source:'sales'
@@ -111,7 +111,7 @@ function managerTeamReview(){
  const last7=recentDate.toISOString().slice(0,10);
  const allRecent=[...sales.filter(r=>r.workDate>=last7&&r.workDate<=recentEnd).map(r=>({date:r.workDate,personId:r.staffId,am:r.morningDone,pm:r.eveningDone,department:'Sales'})),
   ...project.filter(r=>r.date>=last7&&r.date<=recentEnd).map(r=>({date:r.date,personId:r.userId,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',department:'Project'}))];
- const stats=[['Reports',daily.length],['Morning plans',daily.filter(x=>x.am).length],['Evening results',daily.filter(x=>x.pm).length],['Awaiting evening result',daily.filter(x=>x.am&&!x.pm).length]];
+ const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late',0],['Awaiting manager review',daily.filter(x=>x.pm&&x.review!=='Reviewed').length],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
  const employees=[...new Map([...sales.map(r=>({id:r.staffId,name:r.staffName,department:'Sales'})),
  ...S.staff.filter(x=>x.department==='Project'&&allowedDepartment('Project'))].filter(x=>x.id).map(x=>[x.department+'|'+x.id,x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
  const staffStats=employees.map(e=>{
@@ -121,9 +121,9 @@ function managerTeamReview(){
  }).filter(x=>x.am||x.pm);
  const pagerSize=15,page=Math.max(1,Math.min(S.reviewPage||1,Math.max(1,Math.ceil(daily.length/pagerSize))));
  S.reviewPage=page;const shown=daily.slice((page-1)*pagerSize,page*pagerSize);
- const personOptions='<option value="All">All Staff</option>'+employees.map(e=>'<option value="'+h(e.id)+'" '+(S.reviewPerson===e.id?'selected':'')+'>'+h(e.name)+' · '+h(e.department)+'</option>').join('');
+ const personOptions='<option value="All" '+(!S.reviewPerson||S.reviewPerson==='All'?'selected':'')+'>All Staff</option>'+employees.map(e=>'<option value="'+h(e.id)+'" '+(S.reviewPerson===e.id?'selected':'')+'>'+h(e.name)+' · '+h(e.department)+'</option>').join('');
  const originButton=canSales?'<button type="button" class="'+btn+'" onclick="companyDailyOpenSalesReview()">Open Full Sales Review</button>':'';
- const loadedText=canSales&&!legacy?.loaded?.salesReports?'<p class="text-xs text-amber-700">Sales records are still loading or unavailable. Project records are shown separately.</p>':'';
+ const loadedText=canSales&&!legacy?.loaded?.salesReports?'<p class="text-xs text-amber-700">Sales records are still loading or unavailable. Project records are shown separately.</p>':canSales&&legacy?.errors?.salesReports?'<p class="text-xs text-red-700">Sales reports unavailable: '+h(legacy.errors.salesReports)+'</p>':'';
  return '<section class="space-y-3">'+
  '<div class="rounded-xl border bg-white p-4"><div class="flex gap-3 flex-wrap items-end">'+
  '<label class="text-xs font-semibold">From<input class="block border rounded-lg p-2 mt-1" type="date" value="'+h(from)+'" onchange="companyTeamReviewFilter(&quot;from&quot;,this.value)"></label>'+
