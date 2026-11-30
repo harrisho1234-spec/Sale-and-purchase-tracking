@@ -1,6 +1,6 @@
 // Unified pending approvals notification center.
 (function(){
-  var A={orders:[],customers:[],payments:[],stages:[],assignments:[],conversions:[],stockActions:[],stockEdits:[],cnApprovals:[],cnFinance:[],doEdits:[],stockCountEdits:[],dailyReviews:[],invoiceAudits:[],targetCredits:[],loadWarnings:[],loading:false,activeType:'all'};
+  var A={orders:[],customers:[],payments:[],stages:[],assignments:[],conversions:[],stockActions:[],stockEdits:[],cnApprovals:[],cnFinance:[],doEdits:[],stockCountEdits:[],dailyReviews:[],projectDaily:[],invoiceAudits:[],targetCredits:[],loadWarnings:[],loading:false,activeType:'all'};
 
   function role(){return state.profile&&state.profile.role||''}
   function reviewer(){return typeof window.hasAppPermission==='function'?window.hasAppPermission('approvals.view'):['manager','admin','super_admin'].indexOf(role())>=0}
@@ -12,11 +12,65 @@
   function cnTotal(){return A.cnApprovals.length+A.cnFinance.length}
   function total(){return A.orders.length+A.customers.length+A.payments.length+A.stages.length+
     A.assignments.length+A.conversions.length+stockTotal()+cnTotal()+A.doEdits.length+
-    A.stockCountEdits.length+A.dailyReviews.length+A.invoiceAudits.length+A.targetCredits.length}
+    A.stockCountEdits.length+A.dailyReviews.length+A.projectDaily.length+A.invoiceAudits.length+A.targetCredits.length}
   function dateText(v){var d=new Date(v);return isNaN(d.getTime())?String(v||''):d.toLocaleString()}
 
+  // This read is authorized independently by the Company Daily backend.
+  // Project Managers see only their department; Admin/Super Admin see Project.
+  async function getProjectDailyQueue(){
+    if(!reviewer())return [];
+    var result=await db.functions.invoke('company-daily-google-proxy',{body:{action:'company_list',payload:{}}});
+    if(result.error){
+      var message=result.data&&result.data.error;
+      if(!message&&result.error.context&&typeof result.error.context.clone==='function'){
+        try{var details=await result.error.context.clone().json();message=details&&details.error}catch(_){}
+      }
+      throw Error(message||result.error.message||'Project Daily approvals unavailable');
+    }
+    if(!result.data||!result.data.ok)throw Error(result.data&&result.data.error||'Project Daily approvals unavailable');
+    var data=result.data.data||{},actor=data.actor||{};
+    if(!actor.canReview&&!actor.allDepartments)return [];
+    if(!actor.allDepartments&&actor.department!=='Project')return [];
+    var staff=new Map((data.staff||[]).map(function(x){return [String(x.id),x.name||'Project staff']}));
+    var queue=[];
+    (data.daily||[]).filter(function(r){return r.department==='Project'&&
+      (actor.allDepartments||actor.department==='Project')&&String(r.userId)!==String(actor.id)}).forEach(function(r){
+      var base={id:r.id,date:r.date,person:staff.get(String(r.userId))||'Project staff',department:'Project'};
+      // A submitted Morning Plan must be reviewed independently of PM status.
+      if(r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review'))
+        queue.push({...base,kind:'am',requested_at:r.amAt||r.date});
+      if(r.pmStatus==='Submitted'&&!['Reviewed','Changes Requested'].includes(r.reviewStatus))
+        queue.push({...base,kind:'pm',requested_at:r.pmAt||r.date});
+      (r.amEditRequests||[]).filter(function(x){return x.status==='Pending'}).forEach(function(x){
+        queue.push({...base,kind:'am_edit',requestId:x.id,reason:x.reason||'',requested_at:x.at||r.date});
+      });
+    });
+    return queue;
+  }
+  async function projectDailyDecision(id,kind,requestId,status){
+    if(!reviewer())return showToast('Manager/Admin approval required.','err');
+    var label=kind==='am_edit'?'Morning Plan edit request':kind==='am'?'Morning Plan':'Evening Result';
+    if(!confirm(status+' Project '+label+'?'))return;
+    var comment=prompt('Management review note (optional):','');
+    if(comment===null)return;
+    var action=kind==='am'?'company_project_am_review':kind==='pm'?'company_review':'company_project_decide_am_edit';
+    var payload={id,status,comment};
+    if(kind==='am_edit')payload.requestId=requestId;
+    try{
+      var result=await db.functions.invoke('company-daily-google-proxy',{body:{action,payload}});
+      if(result.error)throw result.error;
+      if(!result.data||!result.data.ok)throw Error(result.data&&result.data.error||'Review request failed');
+      showToast('Project '+label+' '+status.toLowerCase()+'.');
+      // Reload from the source so the main badge, all-pending group and type
+      // count reflect the new decision without creating duplicate requests.
+      if(state.page==='approvals')await window.renderApprovals();
+      else await refresh();
+    }catch(e){showToast('Project review failed: '+(e.message||String(e)),'err')}
+  }
+  window.decideProjectDailyFromApprovals=projectDailyDecision;
+
   async function loadPending(){
-    if(!reviewer()){A.orders=[];A.customers=[];A.payments=[];A.stages=[];A.assignments=[];A.conversions=[];A.stockActions=[];A.stockEdits=[];A.cnApprovals=[];A.cnFinance=[];A.doEdits=[];A.stockCountEdits=[];A.dailyReviews=[];A.invoiceAudits=[];A.targetCredits=[];A.loadWarnings=[];return}
+    if(!reviewer()){A.orders=[];A.customers=[];A.payments=[];A.stages=[];A.assignments=[];A.conversions=[];A.stockActions=[];A.stockEdits=[];A.cnApprovals=[];A.cnFinance=[];A.doEdits=[];A.stockCountEdits=[];A.dailyReviews=[];A.projectDaily=[];A.invoiceAudits=[];A.targetCredits=[];A.loadWarnings=[];return}
     var stockActionPromise=stockReviewer()
       ?db.rpc('get_stock_action_requests',{p_status:'pending'})
       :Promise.resolve({data:[],error:null});
@@ -44,6 +98,7 @@
         .select('id,invoice_no,order_no,action,actor_email,reason,created_at')
         .eq('actor_role','admin').is('reviewed_at',null)
         .order('created_at',{ascending:false}).limit(150)):Promise.resolve({data:[],error:null})
+      ,optional(getProjectDailyQueue().then(function(data){return {data,error:null}}))
     ]);
     if(res[0].error)throw res[0].error;
     if(res[1].error)throw res[1].error;
@@ -62,7 +117,7 @@
     A.stockActions=res[6].data||[];
     A.stockEdits=res[7].data||[];
     A.loadWarnings=[];
-    ['Return/CN','DO edits','Stock Count edits','Team Daily Review','Shared Sales Credit','Admin invoice review'].forEach(function(name,i){
+    ['Return/CN','DO edits','Stock Count edits','Team Daily Review','Shared Sales Credit','Admin invoice review','Project Daily'].forEach(function(name,i){
       if(res[i+8].error){
         A.loadWarnings.push(name+' unavailable: '+String(res[i+8].error.message||res[i+8].error));
         console.warn('Pending '+name+':',res[i+8].error.message||res[i+8].error);
@@ -82,6 +137,7 @@
     A.dailyReviews=Array.isArray(res[11].data)?res[11].data:[];
     A.targetCredits=adminReviewer()&&Array.isArray(res[12].data)?res[12].data:[];
     A.invoiceAudits=role()==='super_admin'&&Array.isArray(res[13].data)?res[13].data:[];
+    A.projectDaily=Array.isArray(res[14].data)?res[14].data:[];
   }
 
   function addNavBadge(){
@@ -312,6 +368,21 @@
         '<div class="text-xs text-gray-600 mt-2">'+esc(r.action==='delete'?'Invoice deleted':'Invoice edited')+' · '+esc(r.actor_email||'Admin')+'</div>'+
         '<div class="text-xs text-gray-500 mt-1">'+esc(r.reason||'Review change')+'</div></button>';
     }
+    if(type==='project_daily'){
+      var kind=r.kind==='am_edit'?'AM EDIT REQUEST':r.kind==='am'?'MORNING PLAN REVIEW':'EVENING RESULT REVIEW';
+      var yes=r.kind==='am_edit'?'Approved':'Reviewed',no=r.kind==='am_edit'?'Rejected':'Changes Requested';
+      var handler=function(status){
+        return 'decideProjectDailyFromApprovals(\''+esc(r.id)+'\',\''+esc(r.kind)+'\',\''+esc(r.requestId||'')+'\',\''+status+'\')';
+      };
+      return '<div class="rounded-xl border bg-white p-4 space-y-3">'+
+        '<div class="flex gap-2 flex-wrap items-center"><span class="rounded-md bg-blue-50 text-blue-700 px-2 py-1 text-[9px] font-bold">PROJECT · '+kind+'</span>'+
+        '<b class="text-sm">'+esc(r.person||'Project staff')+'</b></div>'+
+        '<p class="text-xs text-gray-600">'+esc(r.date)+' · '+esc(r.reason||'Submitted for management review')+'</p>'+
+        '<div class="flex gap-2 flex-wrap"><button type="button" onclick="'+handler(yes)+'" class="rounded-lg bg-[#211d18] text-white px-3 py-2 text-xs font-bold">'+
+        (r.kind==='am_edit'?'Approve Edit':'Mark Reviewed')+'</button>'+
+        '<button type="button" onclick="'+handler(no)+'" class="rounded-lg border px-3 py-2 text-xs font-semibold">'+
+        (r.kind==='am_edit'?'Reject Edit':'Request Changes')+'</button></div></div>';
+    }
     if(type==='daily'){
       return '<button type="button" onclick="openDailyApprovalFromCenter(\''+esc(r.report_id)+'\',\''+esc(r.date)+'\',\''+esc(r.userId||'')+'\')" class="w-full text-left rounded-xl border p-4 hover:bg-amber-50">'+
         '<div class="flex justify-between gap-3 items-center"><div>'+
@@ -400,6 +471,7 @@
     if(filter==='all'||filter==='do_edit')A.doEdits.forEach(function(x){rows.push({type:'do_edit',x:x})});
     if(filter==='all'||filter==='stock_count_edit')A.stockCountEdits.forEach(function(x){rows.push({type:'stock_count_edit',x:x})});
     if(filter==='all'||filter==='daily')A.dailyReviews.forEach(function(x){rows.push({type:'daily',x:x})});
+    if(filter==='all'||filter==='daily')A.projectDaily.forEach(function(x){rows.push({type:'project_daily',x:x})});
     if(filter==='all'||filter==='invoice_audit')A.invoiceAudits.forEach(function(x){rows.push({type:'invoice_audit',x:x})});
     if(filter==='all'||filter==='target_credit')A.targetCredits.forEach(function(x){rows.push({type:'target_credit',x:x})});
     if((filter==='all'||filter==='stock')&&stockReviewer()&&stockTotal()>0){
@@ -457,7 +529,7 @@
       {key:'stock',label:'Stock Approvals',count:stockTotal(),show:stockReviewer()},
       {key:'do_edit',label:'DO Edit Requests',count:A.doEdits.length,show:adminReviewer()},
       {key:'stock_count_edit',label:'Stock Count Edits',count:A.stockCountEdits.length,show:adminReviewer()},
-      {key:'daily',label:'Team Daily Review',count:A.dailyReviews.length},
+      {key:'daily',label:'Daily Work — Sales & Project',count:A.dailyReviews.length+A.projectDaily.length},
       {key:'invoice_audit',label:'Admin Invoice Changes',count:A.invoiceAudits.length,show:role()==='super_admin'},
       {key:'target_credit',label:'Shared Sales Credit',count:A.targetCredits.length,show:adminReviewer()}
     ];
