@@ -398,7 +398,14 @@ window.companyDailyOpenSupportRequest=()=>{
  openModal('Request Support from Another Department',taskForm(null,true));
 };
 window.companyDailyAssigneeChange=id=>{const dep=S.staff.find(x=>String(x.id)===String(id))?.department||'Sales',box=document.getElementById('companyCategory');if(box)box.innerHTML=selectOptions(S.categories[dep]||['Other'],'')};
-window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
+function confirmProjectDuplicateTask(title,id){
+ if(!projectMode()||S.actor?.department!=='Project'||!String(title||'').trim())return true;
+ const norm=x=>String(x||'').trim().toLocaleLowerCase().replace(/\\s+/g,' ');
+ const same=S.tasks.filter(t=>t.department==='Project'&&String(t.assigneeId)===String(S.actor.id)&&String(t.id)!==String(id||'')&&!['Cancelled','Completed'].includes(t.status)&&norm(t.title)===norm(title));
+ if(!same.length)return true;
+ return confirm('A Project To-Do with the same title already exists ('+same.length+' record'+(same.length>1?'s':'')+').\\n\\nPlease check your existing tasks before adding another.\\n\\nCreate a separate task anyway?');
+}
+window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;if(!t.id&&!confirmProjectDuplicateTask(t.title))return;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
 window.companyDailyTab=tab=>{S.tab=tab;render()};
 window.companyProjectTodoFilter=(field,value)=>{
  if(!projectMode()||!['todoStatus','todoPriority','todoSort'].includes(field))return;
@@ -421,6 +428,7 @@ window.companyProjectQuickTask=async ev=>{
  if(!projectMode()||S.actor?.department!=='Project')return say('Project staff only',true);
  const form=ev.target, data=Object.fromEntries(new FormData(form).entries());
  if(!String(data.title||'').trim())return say('Enter a task title',true);
+ if(!confirmProjectDuplicateTask(data.title))return;
  const button=form.querySelector('button[type="submit"]');if(button)button.disabled=true;
  try{
   await api('company_save_task',{title:data.title,category:data.category,assigneeId:S.actor.id,priority:'Medium',status:'Not Started',progress:0});
