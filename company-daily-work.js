@@ -11,6 +11,7 @@ const S={tasks:[],daily:[],staff:[],categories:{},actor:null,ready:false,loading
 const btn='rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-stone-50';
 const solid='rounded-lg px-3 py-2 text-xs font-semibold bg-[#211d18] text-white';
 const projectMode=()=>String(state?.profile?.role||'')==='project';
+const canAdminDelete=()=>['admin','super_admin'].includes(String(S.actor?.role||''))&&S.actor?.allDepartments===true;
 const managerMode=()=>!!(S.actor&&(S.actor.canReview||S.actor.allDepartments));
 const allowedDepartment=d=>d!=='Marketing'&&(!S.actor?.allDepartments?d===S.actor?.department:(S.managerDepartment==='All'||d===S.managerDepartment));
 const availableDepartments=()=>S.actor?.allDepartments?[...new Set(['Sales','Project','Stock','Product Assistant',...(S.staff||[]).map(x=>x.department),...(S.daily||[]).map(x=>x.department)].filter(x=>x&&x!=='Marketing'))].sort():[S.actor?.department].filter(x=>x&&x!=='Marketing');
@@ -370,7 +371,7 @@ function projectTodo(){
 function tasks(){
  const list=S.tasks.filter(t=>allowedDepartment(t.department)&&!['Completed','Cancelled'].includes(t.status)&&(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
  return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex justify-between items-center"><h3 class="font-bold">New Company Shared-Work Tasks</h3><span class="text-xs text-slate-500">'+list.length+' visible</span></div><input id="companySearch" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Search tasks" value="'+h(S.search)+'" oninput="companyDailySearch(this.value)">'+
- (list.length?list.map(t=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"><div><b class="text-sm">'+h(t.title)+'</b><p class="text-xs text-gray-500">'+h(t.department)+' · '+h(t.category)+' · '+h(t.assignee)+' · Due '+h(t.dueDate||'Not set')+'</p><p class="text-xs">'+h(t.requestStatus)+' · '+h(t.status)+' · '+h(t.progress)+'%</p>'+(t.relatedRef?'<p class="text-xs">Related: '+h(t.relatedRef)+'</p>':'')+'</div><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details / Update</button></div>').join(''):'<p class="text-sm text-gray-500">No tasks match this search.</p>')+'</section>';
+ (list.length?list.map(t=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"><div><b class="text-sm">'+h(t.title)+'</b><p class="text-xs text-gray-500">'+h(t.department)+' · '+h(t.category)+' · '+h(t.assignee)+' · Due '+h(t.dueDate||'Not set')+'</p><p class="text-xs">'+h(t.requestStatus)+' · '+h(t.status)+' · '+h(t.progress)+'%</p>'+(t.relatedRef?'<p class="text-xs">Related: '+h(t.relatedRef)+'</p>':'')+'</div><div class="flex gap-2 flex-wrap"><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details / Update</button>'+(canAdminDelete()?'<button class="border border-red-200 text-red-700 rounded-lg px-3 py-2 text-xs font-semibold" onclick="companyDailyDeleteTask(\''+h(t.id)+'\')">Delete</button>':'')+'</div></div>').join(''):'<p class="text-sm text-gray-500">No tasks match this search.</p>')+'</section>';
 }
 function requests(){
  const list=S.tasks.filter(t=>t.requestStatus==='Pending Approval'&&allowedDepartment(t.department)&&(S.actor?.allDepartments||S.actor?.canReview&&t.department===S.actor.department||t.requestedBy===S.actor.id));
@@ -578,6 +579,16 @@ window.companyTeamReviewApply=()=>{
 window.companyTeamReviewPage=offset=>{
  if(!managerMode())return;
  S.reviewPage=Math.max(1,(S.reviewPage||1)+offset);render();
+};
+window.companyDailyDeleteTask=async id=>{
+ if(!canAdminDelete())return say('Only Admin or Super Admin can delete tasks',true);
+ const task=taskById(id);
+ if(!task)return say('Task not found',true);
+ if(!confirm('Remove task from active work?\\n\\n'+task.title+'\\n\\nThis keeps submitted Morning Plans and history unchanged.'))return;
+ const confirmation=prompt('Type DELETE to confirm removal of this task:');
+ if(confirmation!=='DELETE')return;
+ try{await api('company_delete_task',{id,confirm:'DELETE'});say('Task removed from active work; history preserved');await load()}
+ catch(e){say(e.message,true)}
 };
 window.companyDailyTab=tab=>{
  const manager=managerMode();
