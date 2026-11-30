@@ -138,7 +138,7 @@ function companyProjectShareBody(report,section,mode){
  '<th style="'+cell+';text-align:left;font-size:12px">Morning Plan</th>'+
  (pm?'<th style="'+cell+';text-align:left;font-size:12px">Evening Result</th>':'')+'</tr></thead>'+
  '<tbody>'+(entries.length?entries.map(row).join(''):'<tr><td colspan="'+(pm?3:2)+'" style="'+cell+'">No tasks recorded</td></tr>')+'</tbody></table>';
- const submitted=pm?report.pmSubmittedAt:report.amSubmittedAt;
+ const submitted=pm?report.pmAt:report.amAt;
  const formDate=value=>{
    if(!value)return 'Not submitted';
    const x=new Date(value);return Number.isNaN(x.getTime())?String(value):new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',dateStyle:'medium',timeStyle:'short'}).format(x)+' (Phnom Penh)';
