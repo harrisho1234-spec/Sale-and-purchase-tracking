@@ -77,7 +77,7 @@ function header(){
  const dept=S.actor?.allDepartments?S.managerDepartment:S.actor?.department;
  const picker=manager&&S.actor.allDepartments?
   '<label class="text-xs font-semibold text-gray-600">Department <select aria-label="Department scope" class="'+btn+' ml-2" onchange="companyDailyDepartment(this.value)">'+
-  ['All',...availableDepartments()].map(d=>'<option value="'+h(d)+'" '+(dept===d?'selected':'')+'>'+h(d==='All'?'All Departments':d)+'</option>').join('')+'</select></label>':
+  ['All',...availableDepartments()].map(d=>'<option value="'+h(d)+'" '+(dept===d?'selected':'')+'>'+h(d==='All'?'All (Marketing excluded)':d)+'</option>').join('')+'</select></label>':
   manager?'<span class="rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold">'+h(dept)+' only · Department Manager</span>':'';
  return '<section class="max-w-7xl mx-auto space-y-4">'+
  '<div class="flex justify-between flex-wrap gap-3 items-end"><div><div class="text-[10px] font-bold tracking-[.15em] text-amber-700">L’IMPERIAL · DAILY OPERATIONS</div>'+
@@ -128,7 +128,7 @@ function managerPlans(){
 }
 function render(){
  if(state.page!==PAGE)return;
- if(!S.ready){root().innerHTML='<div class="rounded-xl border bg-white p-6 text-sm text-red-700"><b>Daily Work is not ready.</b><p class="mt-2">'+h(S.error||'Connection unavailable')+'</p><p class="mt-2 text-slate-500">Your existing Sales and Marketing reports are unchanged. The Company Daily Apps Script extension must be published before this workspace can read or save tasks.</p><button onclick="companyDailyRefresh()" class="'+btn+' mt-3">Retry</button></div>';return}
+ if(!S.ready){root().innerHTML='<div class="rounded-xl border bg-white p-6 text-sm text-red-700"><b>Daily Work is not ready.</b><p class="mt-2">'+h(S.error||'Connection unavailable')+'</p><p class="mt-2 text-slate-500">Your existing Sales, Project and Marketing records are unchanged. The Company Daily Apps Script extension must be published before this workspace can read or save tasks.</p><button onclick="companyDailyRefresh()" class="'+btn+' mt-3">Retry</button></div>';return}
  const legacy=window.LICompanyDailyLegacy;
  const body=managerMode()?(
    S.tab==='Overview'?managerOverview():
