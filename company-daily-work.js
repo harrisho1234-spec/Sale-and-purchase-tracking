@@ -400,10 +400,10 @@ window.companyDailyOpenSupportRequest=()=>{
 window.companyDailyAssigneeChange=id=>{const dep=S.staff.find(x=>String(x.id)===String(id))?.department||'Sales',box=document.getElementById('companyCategory');if(box)box.innerHTML=selectOptions(S.categories[dep]||['Other'],'')};
 function confirmProjectDuplicateTask(title,id){
  if(!projectMode()||S.actor?.department!=='Project'||!String(title||'').trim())return true;
- const norm=x=>String(x||'').trim().toLocaleLowerCase().replace(/\\s+/g,' ');
+ const norm=x=>String(x||'').trim().toLocaleLowerCase().replace(/\s+/g,' ');
  const same=S.tasks.filter(t=>t.department==='Project'&&String(t.assigneeId)===String(S.actor.id)&&String(t.id)!==String(id||'')&&!['Cancelled','Completed'].includes(t.status)&&norm(t.title)===norm(title));
  if(!same.length)return true;
- return confirm('A Project To-Do with the same title already exists ('+same.length+' record'+(same.length>1?'s':'')+').\\n\\nPlease check your existing tasks before adding another.\\n\\nCreate a separate task anyway?');
+ return confirm('A Project To-Do with the same title already exists ('+same.length+' record'+(same.length>1?'s':'')+').\n\nPlease check your existing tasks before adding another.\n\nCreate a separate task anyway?');
 }
 window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;if(!t.id&&!confirmProjectDuplicateTask(t.title))return;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
 window.companyDailyTab=tab=>{S.tab=tab;render()};
