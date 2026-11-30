@@ -279,7 +279,7 @@ function projectTodo(){
       (t.rescheduleReason?'<p class="text-xs text-gray-600">Reason: '+h(t.rescheduleReason)+'</p>':'')+
       '<div class="h-1.5 bg-gray-100 rounded-full overflow-hidden max-w-sm"><div class="h-full bg-amber-600 rounded-full" style="width:'+progress+'%"></div></div>'+
       '<p class="text-[10px] text-gray-400">'+progress+'% complete'+(t.updatedAt?' · Updated '+h(t.updatedAt.slice(0,16).replace('T',' ')):'')+'</p></div>'+
-      '<button class="'+btn+'" type="button" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">View / Update</button>'+
+      '<div class="flex flex-wrap gap-2"><button class="'+solid+'" type="button" onclick="companyProjectOpenQuickUpdate(\''+h(t.id)+'\')">Quick Update</button><button class="'+btn+'" type="button" onclick="companyProjectOpenHistory(\''+h(t.id)+'\')">History</button><button class="'+btn+'" type="button" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details</button></div>'+
       '</div>';
   }).join(''):'<div class="rounded-xl border bg-white p-6 text-sm text-gray-500">No Project To-Do tasks match these filters. Use + New To-Do to add a task.</div>')+'</div></section>';
 }
@@ -405,6 +405,76 @@ function confirmProjectDuplicateTask(title,id){
  if(!same.length)return true;
  return confirm('A Project To-Do with the same title already exists ('+same.length+' record'+(same.length>1?'s':'')+').\n\nPlease check your existing tasks before adding another.\n\nCreate a separate task anyway?');
 }
+function projectQuickUpdateForm(t){
+ const statuses=['Not Started','In Progress','Waiting on Others','Rescheduled','Blocked','Completed','Cancelled'];
+ const party=['','Customer','Sales','Stock','Technician','Supplier','Contractor','Designer','Other'];
+ const opts=(key,values,selected)=>'<select name="'+key+'" class="w-full border rounded-lg p-2 text-sm">'+selectOptions(values,selected)+'</select>';
+ return '<form id="companyProjectQuickUpdateForm" onsubmit="companyProjectQuickUpdate(event)" class="space-y-3">'+
+ '<input type="hidden" name="id" value="'+h(t.id)+'">'+
+ '<p class="text-xs text-gray-500">Update status and progress without changing the task assignment, title or linked Morning Plan.</p>'+
+ '<div class="rounded-lg bg-stone-50 border p-3 text-sm font-semibold">'+h(t.title)+'</div>'+
+ '<div class="grid sm:grid-cols-2 gap-3">'+
+ '<label class="block text-xs font-bold space-y-1">Status'+opts('status',statuses,t.status||'Not Started')+'</label>'+
+ '<label class="block text-xs font-bold space-y-1">Progress (%)<input name="progress" min="0" max="100" type="number" class="w-full border rounded-lg p-2 text-sm" value="'+Math.max(0,Math.min(100,Number(t.progress)||0))+'"></label>'+
+ '</div>'+
+ '<label class="block text-xs font-bold space-y-1">Latest work update / result<textarea name="result" rows="3" maxlength="1200" class="w-full border rounded-lg p-2 text-sm" placeholder="What has changed or been completed?">'+h(t.result||'')+'</textarea></label>'+
+ '<details class="border rounded-lg p-3" '+(['Waiting on Others','Rescheduled'].includes(t.status)?'open':'')+'><summary class="text-sm cursor-pointer font-semibold">Dependencies & follow-up (optional)</summary>'+
+ '<div class="grid sm:grid-cols-2 gap-3 pt-3">'+
+ '<label class="block text-xs font-semibold space-y-1">Waiting for'+opts('dependencyParty',party,t.dependencyParty||'')+'</label>'+
+ '<label class="block text-xs font-semibold space-y-1">Next follow-up date<input class="w-full border rounded-lg p-2 text-sm" name="rescheduledTo" type="date" value="'+h(t.rescheduledTo||'')+'"></label>'+
+ '<label class="block text-xs font-semibold space-y-1">Dependency details<input name="dependencyDetails" class="w-full border rounded-lg p-2 text-sm" maxlength="350" value="'+h(t.dependencyDetails||'')+'"></label>'+
+ '<label class="block text-xs font-semibold space-y-1">Reason for delay<input name="rescheduleReason" class="w-full border rounded-lg p-2 text-sm" maxlength="350" value="'+h(t.rescheduleReason||'')+'"></label></div></details>'+
+ '<p class="text-xs text-gray-500">Every saved update is recorded in the task history with the editor and timestamp.</p>'+
+ '<div class="flex justify-end gap-2"><button type="button" class="'+btn+'" onclick="closeModal()">Cancel</button><button type="submit" class="'+solid+'">Save Quick Update</button></div></form>';
+}
+window.companyProjectOpenQuickUpdate=id=>{
+ const t=taskById(id);
+ if(!projectMode()||!t||t.department!=='Project'||String(t.assigneeId)!==String(S.actor?.id))return say('Project task not available',true);
+ openModal('Quick Update · Project To-Do',projectQuickUpdateForm(t));
+};
+window.companyProjectQuickUpdate=async ev=>{
+ ev.preventDefault();
+ const form=ev.target, data=Object.fromEntries(new FormData(form).entries()),t=taskById(data.id);
+ if(!projectMode()||!t||t.department!=='Project'||String(t.assigneeId)!==String(S.actor?.id))return say('Project task not available',true);
+ const status=String(data.status||t.status),progress=Number(data.progress);
+ if(!Number.isFinite(progress)||progress<0||progress>100)return say('Progress must be between 0 and 100',true);
+ const next=String(data.rescheduledTo||'');
+ if(status==='Rescheduled'&&!next)return say('A new follow-up date is required when rescheduling',true);
+ if(['Waiting on Others','Rescheduled'].includes(status)&&!String(data.dependencyDetails||data.rescheduleReason||'').trim())return say('Add a dependency or reason for the delay',true);
+ const payload={id:t.id,title:t.title,description:t.description||'',assigneeId:t.assigneeId,
+  category:t.category||'Other',priority:t.priority||'Medium',dueDate:t.dueDate||'',
+  relatedRef:t.relatedRef||'',status,progress,
+  result:data.result||'',dependencyParty:data.dependencyParty||'',
+  dependencyDetails:data.dependencyDetails||'',rescheduleReason:data.rescheduleReason||'',
+  rescheduledTo:next};
+ const save=form.querySelector('button[type="submit"]');
+ if(save)save.disabled=true;
+ try{await api('company_save_task',payload);closeModal();say('To-Do updated and recorded in history');await load()}
+ catch(e){say(e.message,true);if(save?.isConnected)save.disabled=false}
+};
+window.companyProjectOpenHistory=async id=>{
+ const t=taskById(id);
+ if(!projectMode()||!t||t.department!=='Project'||String(t.assigneeId)!==String(S.actor?.id))return say('Project task not available',true);
+ openModal('Task History · '+t.title,'<p class="text-sm text-gray-500 p-3">Loading saved task changes…</p>');
+ try{
+  const result=await api('company_project_task_history',{id});
+  const history=Array.isArray(result.history)?result.history:[];
+  const labels={title:'Task title',status:'Status',progress:'Progress',priority:'Priority',dueDate:'Deadline',result:'Work result',relatedRef:'Project / order',dependencyParty:'Waiting for',dependencyDetails:'Dependency',rescheduleReason:'Delay reason',rescheduledTo:'Next follow-up'};
+  const staffById=new Map((S.staff||[]).map(x=>[String(x.id),x.name]));
+  const card=entry=>{
+   const when=String(entry.at||'').replace('T',' ').slice(0,19);
+   const changes=Object.entries(entry.changes||{}).map(([key,c])=>
+    '<div class="py-1 text-xs"><b>'+h(labels[key]||key)+'</b><div class="text-gray-500">'+h(c?.from??'—')+' → <span class="text-gray-900">'+h(c?.to??'—')+'</span></div></div>').join('');
+   return '<div class="rounded-lg border p-3 space-y-2"><div class="flex flex-wrap gap-2 justify-between"><b class="text-sm">'+h(entry.action==='CREATE_TASK'?'Task created':entry.action==='UPDATE_TASK'?'Task updated':entry.action||'Task change')+'</b><span class="text-xs text-gray-500">'+h(when)+'</span></div>'+
+    '<p class="text-xs text-gray-600">Updated by: '+h(staffById.get(String(entry.actorId))||entry.actorId||'Staff')+'</p>'+
+    (changes||'<p class="text-xs text-gray-400">No tracked field differences recorded.</p>')+'</div>';
+  };
+  openModal('Task History · '+t.title,'<div class="space-y-3"><p class="text-xs text-gray-500">'+result.total+' recorded event(s)'+(result.limited?' · Showing latest 60':'')+' · Newest first</p>'+
+   (history.length?history.map(card).join(''):'<p class="p-4 text-sm text-gray-500">No saved task changes found.</p>')+
+   '<div class="flex justify-end"><button type="button" class="'+btn+'" onclick="closeModal()">Close</button></div></div>');
+ }catch(e){openModal('Task History · '+t.title,'<p class="text-sm text-red-700 p-3">'+h(e.message)+'</p><button type="button" class="'+btn+'" onclick="closeModal()">Close</button>')}
+};
+
 window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;if(!t.id&&!confirmProjectDuplicateTask(t.title))return;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
 window.companyDailyTab=tab=>{S.tab=tab;render()};
 window.companyProjectTodoFilter=(field,value)=>{
