@@ -30,12 +30,17 @@ Deno.serve(async req=>{
     (body.payload!=null&&(typeof body.payload!=="object"||Array.isArray(body.payload))))
     return reply({ok:false,error:"Invalid Daily Work action"},400,origin);
   const headers={apikey:key,Authorization:"Bearer "+token};
-  const [identity,config]=await Promise.all([
-   fetch(url+"/auth/v1/user",{headers}),
-   fetch(url+"/rest/v1/rpc/get_company_daily_connection",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:"{}"})
-  ]);
-  if(!identity.ok)return reply({ok:false,error:
-   identity.status===401?"Session verification failed. Sign out and sign in again; if this persists contact Admin.":"Authentication service error ("+identity.status+")."},identity.status===401?401:502,origin);
+  // get_company_daily_connection() is a SECURITY DEFINER RPC that calls
+  // get_company_daily_access(), which resolves auth.uid() from the verified
+  // caller JWT and requires an active permitted app_users account.
+  // This authenticated RPC is the authorization gate here. Apps Script
+  // independently verifies the same JWT with Supabase Auth before reads/writes.
+  // Avoid an extra /auth/v1/user call from the Edge runtime: the project's
+  // auth endpoint intermittently returns 403 to Deno while the same JWT
+  // succeeds for the authorized RPC and Apps Script.
+  const config=await fetch(url+"/rest/v1/rpc/get_company_daily_connection",{
+   method:"POST",headers:{...headers,"Content-Type":"application/json"},body:"{}"
+  });
   if(!config.ok)return reply({ok:false,error:config.status===401?"Daily Work session was not accepted by the database":"Daily Work access denied ("+config.status+")"},config.status===401?401:403,origin);
   const cfg=await config.json(),script=String(cfg.script_url||"");
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(script))
