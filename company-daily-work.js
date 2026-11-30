@@ -577,7 +577,7 @@ window.companyTeamReviewApply=async()=>{
  // values were previously blank in state, so comparing "2026-11-01" > ""
  // incorrectly rejected a valid November 1–30 range.
  const from=S.reviewFrom||S.date,to=S.reviewTo||S.date;
- const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T12:00:00Z'));
+ const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T12:00:00Z'));
  if(!validDate(from)||!validDate(to)){say('Select valid From and To dates',true);return}
  if(from>to){say('From date must be on or before To date',true);return}
  S.reviewFrom=from;S.reviewTo=to;S.reviewPage=1;
