@@ -101,6 +101,113 @@ function daily(){
  (report.comment?'<p class="text-sm bg-amber-50 p-3 rounded-lg"><b>Manager note: </b>'+h(report.comment)+'</p>':'')+'</section>':'')+
  '<section class="rounded-xl border bg-white p-4"><h3 class="font-bold mb-2">'+(projectMode()?'My Project To-Do':'New Company Support Tasks')+'</h3>'+my.filter(t=>!['Completed','Cancelled'].includes(t.status)).map(t=>'<div class="border-b py-2 text-sm flex flex-wrap justify-between gap-2"><span>'+h(t.title)+' <small class="text-gray-500">'+h(t.status)+'</small></span><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Update</button></div>').join('')+'</section>';
 }
+
+function companyProjectShareBody(report,section,mode){
+ const pm=section==='PM',detailed=mode==='detailed';
+ const ids=[...new Set((report.taskIds||[]).map(String))],original=new Set((report.originalTaskIds||report.taskIds||[]).map(String));
+ const outcomes=new Map((report.results||[]).map(r=>[String(r.id),r]));
+ const entries=ids.map((id,i)=>({id,index:i+1,task:taskById(id)||{},outcome:outcomes.get(id)||{},added:!original.has(id)}));
+ const cell='border:1px solid #b8b8b8;padding:9px;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap';
+ const row=(item,i)=>{
+   const t=item.task,o=item.outcome;
+   const name=h(t.title||'Deleted/unavailable task');
+   const subtitle=(t.relatedRef?'<div style="font-size:10px;color:#5c6570">Project: '+h(t.relatedRef)+'</div>':'')+
+     (item.added?'<div style="font-size:10px;color:#986a22">Additional / unplanned task</div>':'');
+   const plan='<b>#'+item.index+' '+name+'</b>'+subtitle+
+     (detailed&&t.description?'<div style="font-size:11px">'+h(t.description)+'</div>':'');
+   const result='<b>'+h(o.status||'Not updated')+'</b> — '+h(o.result||'No result recorded')+
+     (o.nextStep?'<div style="font-size:11px;color:#475569">Next: '+h(o.nextStep)+'</div>':'')+
+     (o.reason?'<div style="font-size:11px;color:#8a5a14">Reason: '+h(o.reason)+'</div>':'')+
+     (o.dependencyParty?'<div style="font-size:11px;color:#475569">Waiting for: '+h(o.dependencyParty)+'</div>':'')+
+     (o.nextDate?'<div style="font-size:11px;color:#475569">Follow-up: '+h(o.nextDate)+'</div>':'');
+   const cat=i===0?'<th scope="rowgroup" rowspan="'+entries.length+'" style="'+cell+';width:'+(pm?'21':'29')+'%;background:#f7f8f4;text-align:left;font-size:12px">Project Tasks / To-Do</th>':'';
+   return '<tr style="background:'+(i%2?'#fafaf8':'#fff')+';break-inside:avoid">'+cat+'<td style="'+cell+';font-size:12px">'+plan+'</td>'+
+       (pm?'<td style="'+cell+';font-size:12px">'+result+'</td>':'')+'</tr>';
+ };
+ const name=S.staff.find(x=>String(x.id)===String(S.actor?.id))?.name||
+   S.actor?.name||state.profile?.full_name||state.profile?.name||'Project Coordinator';
+ const completed=entries.filter(e=>e.outcome.status==='Completed').length;
+ const amended=(report.planRevisions||[]).length;
+ const top='<header style="border:1px solid #b4cbb1;border-radius:7px;background:#e3eedf;padding:10px 12px;display:flex;justify-content:space-between;gap:10px">'+
+ '<div><b style="font-size:17px">'+(pm?'Evening Result':'Morning Plan')+'</b>'+
+ '<div style="font-size:12px;line-height:1.5">'+h(report.date||S.date)+' · '+h(name)+' · Project</div></div>'+
+ '<div style="font-size:11px;text-align:right">'+entries.length+' planned'+(amended?' · '+amended+' plan changes':'')+
+   (pm?'<div>'+completed+' completed</div>':'')+'</div></header>';
+ const table='<table style="border-collapse:collapse;width:100%;table-layout:fixed;margin-top:10px">'+
+ '<thead><tr style="background:#e3eedf"><th style="'+cell+';text-align:left;font-size:12px">Category</th>'+
+ '<th style="'+cell+';text-align:left;font-size:12px">Morning Plan</th>'+
+ (pm?'<th style="'+cell+';text-align:left;font-size:12px">Evening Result</th>':'')+'</tr></thead>'+
+ '<tbody>'+(entries.length?entries.map(row).join(''):'<tr><td colspan="'+(pm?3:2)+'" style="'+cell+'">No tasks recorded</td></tr>')+'</tbody></table>';
+ const submitted=pm?report.pmSubmittedAt:report.amSubmittedAt;
+ const formDate=value=>{
+   if(!value)return 'Not submitted';
+   const x=new Date(value);return Number.isNaN(x.getTime())?String(value):new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',dateStyle:'medium',timeStyle:'short'}).format(x)+' (Phnom Penh)';
+ };
+ const review=report.reviewStatus==='Reviewed'?'Reviewed':report.reviewStatus==='Changes Requested'?'Changes Requested':pm&&report.pmStatus==='Submitted'?'Awaiting Manager Review':'Not Ready (PM not submitted)';
+ const footer='<footer style="font-size:10px;color:#56665b;margin-top:10px;border-top:1px solid #dbe2d8;padding-top:8px">Submitted: '+
+  h(formDate(submitted))+' · Manager review: '+h(review)+
+  (report.comment?'<div style="margin-top:5px">Manager note: '+h(report.comment)+'</div>':'')+'</footer>';
+ if(detailed)return top+table+footer;
+ // Compact one-image mode uses exactly the same column structure and
+ // matching plan/result rows as the Sales compact share.
+ return '<div data-share-compact>'+top+table+footer+'</div>';
+}
+window.closeCompanyProjectDailyShare=()=>document.getElementById('companyProjectShareOverlay')?.remove();
+window.companyProjectDailyShare=(section,mode='compact')=>{
+ if(!projectMode())return say('Project Coordinator role required',true);
+ const report=current();
+ if(!report||!(section==='AM'?report.amStatus==='Submitted':report.pmStatus==='Submitted'))
+   return say('Submit '+(section==='AM'?'Morning Plan':'Evening Result')+' before exporting',true);
+ window.closeCompanyProjectDailyShare();
+ const compact=mode!=='detailed';
+ const body=companyProjectShareBody(report,section,mode);
+ const panel=document.createElement('div');
+ panel.id='companyProjectShareOverlay';
+ panel.style.cssText='position:fixed;inset:0;z-index:99999;background:#0009;overflow:auto;padding:16px';
+ const actionStyle='border-radius:7px;padding:8px 11px;font-weight:700;font-size:12px;cursor:pointer;border:1px solid #b9c3b7';
+ const green='background:#234033;color:white',white='background:#fff;color:#253528';
+ panel.innerHTML='<div style="max-width:760px;width:100%;margin:auto">'+
+ '<div data-share-tools style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;margin-bottom:8px;position:sticky;top:0;z-index:2;padding:6px;background:rgba(24,34,26,.93);border-radius:9px">'+
+ '<button type="button" style="'+actionStyle+';'+(compact?green:white)+'" onclick="companyProjectDailyShare(\''+section+'\',\'compact\')">One Image</button>'+
+ '<button type="button" style="'+actionStyle+';'+(!compact?green:white)+'" onclick="companyProjectDailyShare(\''+section+'\',\'detailed\')">Detailed</button>'+
+ '<button type="button" data-share-export style="'+actionStyle+';background:#dcefd3;color:#21432a" onclick="exportCompanyProjectDailyImage(true)">Share Image</button>'+
+ '<button type="button" data-share-export style="'+actionStyle+';'+white+'" onclick="exportCompanyProjectDailyImage(false)">Save PNG</button>'+
+ '<button type="button" style="'+actionStyle+';'+white+'" onclick="window.print()">Print / PDF</button>'+
+ '<button type="button" style="'+actionStyle+';'+white+'" onclick="closeCompanyProjectDailyShare()">Close</button></div>'+
+ '<div id="companyProjectShareCard" data-share-section="'+section+'" style="width:100%;box-sizing:border-box;background:white;color:#242424;padding:'+(compact?12:22)+'px;border-radius:11px;box-shadow:0 8px 32px #0002;font-family:Noto Sans Khmer,Arial,sans-serif;line-height:1.5">'+body+'</div></div>';
+ document.body.appendChild(panel);
+ panel.addEventListener('click',e=>{if(e.target===panel)window.closeCompanyProjectDailyShare()});
+ if(!document.getElementById('companyProjectSharePrintStyle')){
+   const style=document.createElement('style');style.id='companyProjectSharePrintStyle';
+   style.textContent='@media print{body>*:not(#companyProjectShareOverlay){display:none!important}#companyProjectShareOverlay{position:static!important;background:white!important;overflow:visible!important;padding:0!important}#companyProjectShareOverlay [data-share-tools]{display:none!important}#companyProjectShareCard{box-shadow:none!important}}';
+   document.head.appendChild(style);
+ }
+};
+window.exportCompanyProjectDailyImage=async share=>{
+ const card=document.getElementById('companyProjectShareCard');
+ if(!card)return say('Open the Project daily share view first',true);
+ if(typeof window.html2canvas!=='function')return say('Image capture unavailable; use Print / PDF',true);
+ const buttons=[...document.querySelectorAll('#companyProjectShareOverlay [data-share-export]')];
+ buttons.forEach(b=>{b.disabled=true});
+ try{
+  if(document.fonts?.ready)await document.fonts.ready;
+  const canvas=await window.html2canvas(card,{scale:2,backgroundColor:'#fff',useCORS:true,logging:false,scrollX:0,scrollY:-window.scrollY,windowWidth:1050,
+   onclone:d=>{const el=d.getElementById('companyProjectShareCard');if(el){el.style.width='760px';el.style.minWidth='760px';el.style.maxWidth='none';el.style.height='auto';el.style.boxSizing='border-box'}}});
+  const blob=await new Promise(res=>canvas.toBlob(res,'image/png'));
+  if(!blob)throw Error('Could not create PNG');
+  const type=card.dataset.shareSection==='AM'?'Morning-Plan':'Evening-Result';
+  const date=String(current()?.date||S.date).replace(/[^0-9-]/g,'');
+  const filename='LImperial-Project-'+type+'-'+date+'.png';
+  const file=new File([blob],filename,{type:'image/png'});
+  if(share&&navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){
+    try{await navigator.share({files:[file],title:type});return}catch(e){if(e.name==='AbortError')return}
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(e){say(e.message||'Cannot create image',true)}
+ finally{buttons.forEach(b=>{if(b.isConnected)b.disabled=false})}
+};
+
 function projectTodo(){
  const all=mine().filter(t=>t.department==='Project');
  const active=t=>!['Completed','Cancelled'].includes(t.status);
