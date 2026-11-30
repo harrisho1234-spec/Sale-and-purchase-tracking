@@ -7,10 +7,14 @@ const authorizedRoles=new Set(['sales','manager','marketing','marketing_manager'
 const h=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const root=()=>document.getElementById('content');
 const today=()=>{const dt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(dt)?dt:new Date().toISOString().slice(0,10)};
-const S={tasks:[],daily:[],staff:[],categories:{},actor:null,ready:false,loading:false,tab:'My Daily',date:today(),selected:[],reportDepartment:'All',reportYear:String(new Date().getFullYear()),reportQuarter:'All',reportMonth:'All',reportEmployee:'All',search:'',todoSearch:'',todoStatus:'Open',todoPriority:'All',todoSort:'Due date',error:''};
+const S={tasks:[],daily:[],staff:[],categories:{},actor:null,ready:false,loading:false,tab:'My Daily',date:today(),selected:[],reportDepartment:'All',reportYear:String(new Date().getFullYear()),reportQuarter:'All',reportMonth:'All',reportEmployee:'All',search:'',todoSearch:'',todoStatus:'Open',todoPriority:'All',todoSort:'Due date',managerDepartment:'All',error:''};
 const btn='rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-stone-50';
 const solid='rounded-lg px-3 py-2 text-xs font-semibold bg-[#211d18] text-white';
 const projectMode=()=>String(state?.profile?.role||'')==='project';
+const managerMode=()=>!!(S.actor&&(S.actor.canReview||S.actor.allDepartments));
+const allowedDepartment=d=>!S.actor?.allDepartments?d===S.actor?.department:(S.managerDepartment==='All'||d===S.managerDepartment);
+const availableDepartments=()=>S.actor?.allDepartments?[...new Set(['Sales','Marketing','Project','Stock','Product Assistant',...(S.staff||[]).map(x=>x.department),...(S.daily||[]).map(x=>x.department)].filter(Boolean))].sort():[S.actor?.department].filter(Boolean);
+
 function projectDue(date){
  const start=Date.parse(String(date)+'T10:00:00+07:00');
  return Number.isFinite(start)?start+86400000:NaN;
@@ -54,6 +58,10 @@ async function load(){
   const bridge=window.LICompanyDailyLegacy?.load(S.date);
   const data=await api('company_list');
   S.tasks=data.tasks||[];S.daily=data.daily||[];S.staff=data.staff||[];S.categories=data.categories||{};S.actor=data.actor;
+  if(!S.actor?.allDepartments)S.managerDepartment=S.actor?.department||'All';
+  else if(S.managerDepartment!=='All'&&!availableDepartments().includes(S.managerDepartment))S.managerDepartment='All';
+  if(managerMode()&&['My Daily','To-Do'].includes(S.tab))S.tab='Overview';
+  if(!managerMode()&&['Overview','Daily Plans & Results','Reports'].includes(S.tab))S.tab='My Daily';
   S.ready=true;
   if(bridge)await bridge;
  }catch(e){S.ready=false;S.error=e.message||String(e)}
@@ -63,9 +71,23 @@ function mine(){return S.tasks.filter(t=>String(t.assigneeId)===String(S.actor?.
 function current(){return S.daily.find(r=>r.date===S.date&&String(r.userId)===String(S.actor?.id))}
 function taskById(id){return S.tasks.find(x=>String(x.id)===String(id))}
 function header(){
- const tabs=projectMode()?['My Daily','To-Do','Support Requests','Approvals','Department Reports']:['My Daily','Tasks','Support Requests','Approvals','Department Reports'];
- return '<section class="max-w-7xl mx-auto space-y-4"><div class="flex justify-between flex-wrap gap-3 items-center"><div><div class="text-[10px] font-bold tracking-[.15em] text-amber-700">'+(projectMode()?'L’IMPERIAL · PROJECT':'L’IMPERIAL · COMPANY WORK')+'</div><h2 class="text-xl font-bold mt-1">'+(projectMode()?'Project Coordinator · Daily Plan & Result':'Daily Work Management')+'</h2><p class="text-xs text-slate-500">Morning Plan · Evening Result · Tasks · Manager review</p></div><div class="flex gap-2"><button class="'+btn+'" onclick="companyDailyRefresh()">Refresh</button><button class="'+solid+'" onclick="companyDailyOpenTask()">'+(projectMode()?'+ New Project Task':'+ New Task / Support Request')+'</button></div></div>'+
- '<div class="flex gap-1 overflow-x-auto bg-white p-1 rounded-xl border">'+tabs.filter(t=>!['Department Reports','Approvals'].includes(t)||S.actor?.canReview||S.actor?.allDepartments).map(t=>'<button class="shrink-0 px-3 py-2 rounded-lg text-xs font-bold '+(S.tab===t?'bg-[#211d18] text-white':'text-stone-600')+'" onclick="companyDailyTab(\''+h(t)+'\')">'+h(t)+'</button>').join('')+'</div>';
+ const manager=managerMode();
+ const tabs=manager?['Overview','Daily Plans & Results','Tasks','Support Requests','Approvals','Reports']:
+  projectMode()?['My Daily','To-Do','Support Requests']:['My Daily','Tasks','Support Requests'];
+ const dept=S.actor?.allDepartments?S.managerDepartment:S.actor?.department;
+ const picker=manager&&S.actor.allDepartments?
+  '<label class="text-xs font-semibold text-gray-600">Department <select aria-label="Department scope" class="'+btn+' ml-2" onchange="companyDailyDepartment(this.value)">'+
+  ['All',...availableDepartments()].map(d=>'<option value="'+h(d)+'" '+(dept===d?'selected':'')+'>'+h(d==='All'?'All Departments':d)+'</option>').join('')+'</select></label>':
+  manager?'<span class="rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold">'+h(dept)+' only · Department Manager</span>':'';
+ return '<section class="max-w-7xl mx-auto space-y-4">'+
+ '<div class="flex justify-between flex-wrap gap-3 items-end"><div><div class="text-[10px] font-bold tracking-[.15em] text-amber-700">L’IMPERIAL · DAILY OPERATIONS</div>'+
+ '<h2 class="text-xl font-bold mt-1">'+(manager?'Daily Work Management':projectMode()?'Project Coordinator · Daily Plan & Result':'Daily Work')+'</h2>'+
+ '<p class="text-xs text-slate-500">'+(manager?'Review plans, results, assignments and approvals from one place':'Morning Plan · Evening Result · To-Do')+'</p></div>'+
+ '<div class="flex items-center flex-wrap gap-2">'+picker+
+ '<button class="'+btn+'" onclick="companyDailyRefresh()">Refresh</button>'+
+ (!manager?'<button class="'+solid+'" onclick="companyDailyOpenTask()">+ New Task</button>':'')+'</div></div>'+
+ '<div class="flex gap-1 overflow-x-auto bg-white p-1 rounded-xl border">'+tabs.map(t=>
+ '<button class="shrink-0 px-3 py-2 rounded-lg text-xs font-bold '+(S.tab===t?'bg-[#211d18] text-white':'text-stone-600')+'" onclick="companyDailyTab(&quot;'+h(t)+'&quot;)">'+h(t)+'</button>').join('')+'</div>';
 }
 function render(){
  if(state.page!==PAGE)return;
