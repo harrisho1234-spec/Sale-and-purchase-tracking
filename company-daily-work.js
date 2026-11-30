@@ -134,10 +134,10 @@ function render(){
  const body=managerMode()?(
    S.tab==='Overview'?managerOverview():
    S.tab==='Daily Plans & Results'?managerPlans():
-   S.tab==='Tasks'?(legacy?.tasksPanel()||'')+tasks():
+   S.tab==='Tasks'?((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&['Sales','Marketing'].includes(S.actor.department))?(legacy?.tasksPanel()||''):'')+tasks():
    S.tab==='Support Requests'?requests():
    S.tab==='Approvals'?projectApprovals():
-   reports()+(legacy?.reportPanel({department:S.actor.allDepartments?S.managerDepartment:S.actor.department,year:S.reportYear,month:S.reportMonth,quarter:S.reportQuarter,employee:S.reportEmployee})||'')
+   reports()+((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&['Sales','Marketing'].includes(S.actor.department))?(legacy?.reportPanel({department:S.actor.allDepartments?S.managerDepartment:S.actor.department,year:S.reportYear,month:S.reportMonth,quarter:S.reportQuarter,employee:S.reportEmployee})||''):'')
  ):(S.tab==='My Daily'?(legacy?.daily(S.date)||'')+projectSummary()+daily():
    S.tab==='To-Do'&&projectMode()?projectTodo():
    S.tab==='Tasks'?(legacy?.tasksPanel()||'')+tasks():
