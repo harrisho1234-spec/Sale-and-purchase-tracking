@@ -129,7 +129,7 @@ function managerTeamReview(){
  '<label class="text-xs font-semibold">From<input class="block border rounded-lg p-2 mt-1" type="date" value="'+h(from)+'" onchange="companyTeamReviewFilter(&quot;from&quot;,this.value)"></label>'+
  '<label class="text-xs font-semibold">To<input class="block border rounded-lg p-2 mt-1" type="date" value="'+h(to)+'" onchange="companyTeamReviewFilter(&quot;to&quot;,this.value)"></label>'+
  '<label class="text-xs font-semibold">Staff<select class="block border rounded-lg p-2 mt-1 min-w-[180px]" onchange="companyTeamReviewFilter(&quot;person&quot;,this.value)">'+personOptions+'</select></label>'+
- '<button class="'+solid+'" onclick="companyTeamReviewApply()">Apply</button>'+originButton+'</div>'+
+ '<button class="'+solid+'" onclick="companyTeamReviewApply()" '+(S.reviewFetching?'disabled':'')+'>'+(S.reviewFetching?'Loading…':'Apply')+'</button>'+originButton+'</div>'+
  '<p class="text-xs text-gray-500 mt-2">Sales and Project · Source records remain in their original systems. Morning and evening totals reflect the selected period.</p>'+loadedText+'</div>'+
  '<div class="grid grid-cols-2 md:grid-cols-4 gap-3">'+stats.map(x=>'<div class="rounded-xl border bg-white p-4"><p class="text-xs text-gray-500">'+x[0]+'</p><b class="text-2xl">'+x[1]+'</b></div>').join('')+'</div>'+
  '<div class="border bg-white rounded-xl p-4"><h3 class="font-bold text-sm">Last 7 days · '+h(last7)+' – '+h(recentEnd)+'</h3>'+
@@ -571,10 +571,24 @@ window.companyTeamReviewFilter=(key,value)=>{
  else if(key==='person')S.reviewPerson=value;
  S.reviewPage=1;
 };
-window.companyTeamReviewApply=()=>{
+window.companyTeamReviewApply=async()=>{
  if(!managerMode())return;
- if(S.reviewFrom>S.reviewTo){say('From date must be before To date',true);return}
- S.reviewPage=1;render();
+ // Read the same effective values rendered in the date inputs: initial
+ // values were previously blank in state, so comparing "2026-11-01" > ""
+ // incorrectly rejected a valid November 1–30 range.
+ const from=S.reviewFrom||S.date,to=S.reviewTo||S.date;
+ const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T12:00:00Z'));
+ if(!validDate(from)||!validDate(to)){say('Select valid From and To dates',true);return}
+ if(from>to){say('From date must be on or before To date',true);return}
+ S.reviewFrom=from;S.reviewTo=to;S.reviewPage=1;
+ const bridge=window.LICompanyDailyLegacy;
+ const actor=S.actor;
+ if(allowedDepartment('Sales')&&bridge?.authorized?.().sales&&bridge.loadRange){
+  S.reviewFetching=true;render();
+  try{await bridge.loadRange(from,to)}catch(e){say('Unable to load Sales reports for selected dates: '+(e.message||String(e)),true)}
+  finally{S.reviewFetching=false}
+ }
+ if(state.page===PAGE&&S.actor===actor)render();
 };
 window.companyTeamReviewPage=offset=>{
  if(!managerMode())return;
