@@ -30,7 +30,6 @@
     if(!result.data||!result.data.ok)throw Error(result.data&&result.data.error||'Project Daily approvals unavailable');
     var data=result.data.data||{},actor=data.actor||{};
     if(!actor.canReview&&!actor.allDepartments)return [];
-    if(!actor.allDepartments&&actor.department!=='Project')return [];
     var staff=new Map((data.staff||[]).map(function(x){return [String(x.id),x.name||'Project staff']}));
     var queue=[];
     (data.daily||[]).filter(function(r){return r.department==='Project'&&
@@ -45,16 +44,27 @@
         queue.push({...base,kind:'am_edit',requestId:x.id,reason:x.reason||'',requested_at:x.at||r.date});
       });
     });
+    // Project-originated cross-department work requests go to the receiving
+    // department's manager, not automatically to the Project Manager.
+    (data.tasks||[]).filter(function(t){
+      return t.requestStatus==='Pending Approval'&&t.department!=='Marketing'&&
+        (t.department==='Project'||t.requesterDepartment==='Project')&&
+        (actor.allDepartments||actor.canReview&&actor.department===t.department);
+    }).forEach(function(t){
+      queue.push({id:t.id,kind:'support',person:t.requester||'Project staff',
+        department:t.department,reason:t.title||'Cross-department task',
+        description:t.description||'',requested_at:t.createdAt||t.updatedAt||''});
+    });
     return queue;
   }
   async function projectDailyDecision(id,kind,requestId,status){
     if(!reviewer())return showToast('Manager/Admin approval required.','err');
-    var label=kind==='am_edit'?'Morning Plan edit request':kind==='am'?'Morning Plan':'Evening Result';
+    var label=kind==='support'?'support request':kind==='am_edit'?'Morning Plan edit request':kind==='am'?'Morning Plan':'Evening Result';
     if(!confirm(status+' Project '+label+'?'))return;
     var comment=prompt('Management review note (optional):','');
     if(comment===null)return;
-    var action=kind==='am'?'company_project_am_review':kind==='pm'?'company_review':'company_project_decide_am_edit';
-    var payload={id,status,comment};
+    var action=kind==='support'?'company_decide_request':kind==='am'?'company_project_am_review':kind==='pm'?'company_review':'company_project_decide_am_edit';
+    var payload=kind==='support'?{id,decision:status}:{id,status,comment};
     if(kind==='am_edit')payload.requestId=requestId;
     try{
       var result=await db.functions.invoke('company-daily-google-proxy',{body:{action,payload}});
@@ -369,19 +379,19 @@
         '<div class="text-xs text-gray-500 mt-1">'+esc(r.reason||'Review change')+'</div></button>';
     }
     if(type==='project_daily'){
-      var kind=r.kind==='am_edit'?'AM EDIT REQUEST':r.kind==='am'?'MORNING PLAN REVIEW':'EVENING RESULT REVIEW';
-      var yes=r.kind==='am_edit'?'Approved':'Reviewed',no=r.kind==='am_edit'?'Rejected':'Changes Requested';
+      var kind=r.kind==='support'?'PROJECT SUPPORT REQUEST':r.kind==='am_edit'?'AM EDIT REQUEST':r.kind==='am'?'MORNING PLAN REVIEW':'EVENING RESULT REVIEW';
+      var yes=r.kind==='support'?'Approve':r.kind==='am_edit'?'Approved':'Reviewed',no=r.kind==='support'?'Reject':r.kind==='am_edit'?'Rejected':'Changes Requested';
       var handler=function(status){
         return 'decideProjectDailyFromApprovals(\''+esc(r.id)+'\',\''+esc(r.kind)+'\',\''+esc(r.requestId||'')+'\',\''+status+'\')';
       };
       return '<div class="rounded-xl border bg-white p-4 space-y-3">'+
         '<div class="flex gap-2 flex-wrap items-center"><span class="rounded-md bg-blue-50 text-blue-700 px-2 py-1 text-[9px] font-bold">PROJECT · '+kind+'</span>'+
         '<b class="text-sm">'+esc(r.person||'Project staff')+'</b></div>'+
-        '<p class="text-xs text-gray-600">'+esc(r.date)+' · '+esc(r.reason||'Submitted for management review')+'</p>'+
+        '<p class="text-xs text-gray-600">'+esc(r.date||r.department||'Project')+' · '+esc(r.reason||'Submitted for management review')+'</p>'+
         '<div class="flex gap-2 flex-wrap"><button type="button" onclick="'+handler(yes)+'" class="rounded-lg bg-[#211d18] text-white px-3 py-2 text-xs font-bold">'+
-        (r.kind==='am_edit'?'Approve Edit':'Mark Reviewed')+'</button>'+
+        (r.kind==='support'?'Approve Request':r.kind==='am_edit'?'Approve Edit':'Mark Reviewed')+'</button>'+
         '<button type="button" onclick="'+handler(no)+'" class="rounded-lg border px-3 py-2 text-xs font-semibold">'+
-        (r.kind==='am_edit'?'Reject Edit':'Request Changes')+'</button></div></div>';
+        (r.kind==='support'?'Reject Request':r.kind==='am_edit'?'Reject Edit':'Request Changes')+'</button></div></div>';
     }
     if(type==='daily'){
       return '<button type="button" onclick="openDailyApprovalFromCenter(\''+esc(r.report_id)+'\',\''+esc(r.date)+'\',\''+esc(r.userId||'')+'\')" class="w-full text-left rounded-xl border p-4 hover:bg-amber-50">'+
