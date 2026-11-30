@@ -31,7 +31,15 @@ function projectSummary(){
 function allowed(){return authorizedRoles.has(String(state.profile?.role||''))}
 async function api(action,payload={}){
  const {data,error}=await db.functions.invoke('company-daily-google-proxy',{body:{action,payload}});
- if(error)throw Error(data?.error||error.message||'Company Daily Work connection failed');
+ if(error){
+  let detail=data?.error;
+  // supabase-js returns FunctionsHttpError with the HTTP response in
+  // error.context; surface our own JSON error rather than generic non-2xx.
+  if(!detail&&error.context&&typeof error.context.clone==='function'){
+   try{const body=await error.context.clone().json();detail=body?.error}catch(_){}
+  }
+  throw Error(detail||error.message||'Company Daily Work connection failed');
+ }
  if(!data||!data.ok)throw Error(data?.error||'Daily Work request unsuccessful');
  return data.data;
 }
