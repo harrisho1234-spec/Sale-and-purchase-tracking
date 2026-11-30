@@ -352,20 +352,23 @@ function projectTodo(){
   }).join(''):'<div class="rounded-xl border bg-white p-6 text-sm text-gray-500">No Project To-Do tasks match these filters. Use + New To-Do to add a task.</div>')+'</div></section>';
 }
 function tasks(){
- const list=S.tasks.filter(t=>(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
+ const list=S.tasks.filter(t=>allowedDepartment(t.department)&&(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
  return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex justify-between items-center"><h3 class="font-bold">New Company Shared-Work Tasks</h3><span class="text-xs text-slate-500">'+list.length+' visible</span></div><input id="companySearch" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Search tasks" value="'+h(S.search)+'" oninput="companyDailySearch(this.value)">'+
  (list.length?list.map(t=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"><div><b class="text-sm">'+h(t.title)+'</b><p class="text-xs text-gray-500">'+h(t.department)+' · '+h(t.category)+' · '+h(t.assignee)+' · Due '+h(t.dueDate||'Not set')+'</p><p class="text-xs">'+h(t.requestStatus)+' · '+h(t.status)+' · '+h(t.progress)+'%</p>'+(t.relatedRef?'<p class="text-xs">Related: '+h(t.relatedRef)+'</p>':'')+'</div><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details / Update</button></div>').join(''):'<p class="text-sm text-gray-500">No tasks match this search.</p>')+'</section>';
 }
 function requests(){
- const list=S.tasks.filter(t=>t.requestStatus==='Pending Approval'&&(S.actor?.allDepartments||S.actor?.canReview&&t.department===S.actor.department||t.requestedBy===S.actor.id));
+ const list=S.tasks.filter(t=>t.requestStatus==='Pending Approval'&&allowedDepartment(t.department)&&(S.actor?.allDepartments||S.actor?.canReview&&t.department===S.actor.department||t.requestedBy===S.actor.id));
  return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><h3 class="font-bold">Cross-department Support Requests</h3>'+(projectMode()?'<button type="button" class="'+solid+'" onclick="companyDailyOpenSupportRequest()">+ New Support Request</button>':'')+'</div><p class="text-xs text-slate-500">A support request must be approved by the receiving department manager (or Admin) before appearing in the assignee’s daily plan.</p>'+
  (list.length?list.map(t=>'<div class="border rounded-xl p-3 space-y-2"><b>'+h(t.title)+'</b><div class="text-xs text-gray-500">From '+h(t.requester)+' → '+h(t.department)+' / '+h(t.assignee)+' · '+h(t.priority)+'</div><p class="text-sm">'+h(t.description)+'</p>'+
  (S.actor?.allDepartments||S.actor?.canReview&&t.department===S.actor.department?'<div class="flex gap-2"><button class="'+solid+'" onclick="companyDailyDecide(\''+h(t.id)+'\',\'Approve\')">Approve Assignment</button><button class="'+btn+'" onclick="companyDailyDecide(\''+h(t.id)+'\',\'Reject\')">Reject</button></div>':'<small class="text-amber-700">Awaiting receiving department approval</small>')+'</div>').join(''):'<p class="text-sm text-gray-500">No pending support requests.</p>')+'</section>';
 }
 function projectApprovals(){
  if(!(S.actor?.canReview||S.actor?.allDepartments))return '<p>Manager/Admin approval access required.</p>';
- const permitted=r=>r.department==='Project'&&(S.actor.allDepartments||S.actor.department==='Project');
- const projects=S.daily.filter(permitted).sort((a,b)=>b.date.localeCompare(a.date));
+ const permitted=r=>r.department==='Project'&&allowedDepartment('Project')&&(S.actor.allDepartments||S.actor.department==='Project');
+ const original=window.LICompanyDailyLegacy?.authorized?.()||{};
+ const shortcuts=(original.sales&&allowedDepartment('Sales')?'<button class="'+btn+'" onclick="companyDailyOpenSalesReview()">Review Sales Daily Plans</button>':'')+
+   (original.marketing&&allowedDepartment('Marketing')?'<button class="'+btn+'" onclick="go(&quot;marketing&quot;)">Marketing Management</button>':'');
+  const projects=S.daily.filter(permitted).sort((a,b)=>b.date.localeCompare(a.date));
  const pending=projects.filter(r=>
   r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review')||
   r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'||
@@ -381,7 +384,7 @@ function projectApprovals(){
    (r.amStatus==='Submitted'&&r.pmStatus!=='Submitted'&&!r.latePmAllowed&&Date.now()>projectDue(r.date)?
      '<button class="'+btn+' mt-2" onclick="companyDailyAllowLate(\''+h(r.id)+'\')">Allow Late Evening Result</button>':'')+request;
  };
- return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap justify-between gap-3"><div><h3 class="font-bold">Project Daily Approvals</h3><p class="text-xs text-gray-500">Morning Plan review, Evening Result review and edit requests · Manager/Admin/Super Admin</p></div><b class="text-sm">'+pending.length+' needing attention</b></div>'+
+ return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap justify-between gap-3"><div><h3 class="font-bold">Daily Reviews & Approvals</h3><p class="text-xs text-gray-500">Morning Plan review, Evening Result review and edit requests · Manager/Admin/Super Admin · Project records below</p></div><b class="text-sm">'+pending.length+' Project items needing attention</b></div>'+(shortcuts?'<div class="flex gap-2 flex-wrap">'+shortcuts+'</div>':'')+
  (projects.length?projects.slice(0,100).map(r=>'<div class="rounded-lg border p-3"><b class="text-sm">'+h(r.date)+' · '+staffName(r)+'</b><p class="text-xs text-gray-500">Morning: '+h(r.amReviewStatus||'Pending Review')+' · Evening: '+h(r.pmStatus==='Submitted'?r.reviewStatus:'Not Submitted')+' · '+(r.taskIds||[]).length+' tasks</p>'+
  '<p class="text-xs mt-1">'+(r.taskIds||[]).map(id=>h(taskById(id)?.title||'Task')).join(' · ')+'</p>'+actions(r)+'</div>').join(''):
  '<p class="text-sm text-gray-500">No Project Daily Plans available for review.</p>')+'</section>';
@@ -390,6 +393,7 @@ function reports(){
  if(!S.actor?.canReview)return '<p>Department reports require manager access.</p>';
  const filters=['All','Sales','Marketing','Stock','Project','Product Assistant'];
  const visible=S.daily.filter(r=>{
+  if(!allowedDepartment(r.department))return false;
   if(S.reportDepartment!=='All'&&r.department!==S.reportDepartment)return false;
   if(S.reportEmployee!=='All'&&r.userId!==S.reportEmployee)return false;
   if(S.reportYear!=='All'&&!r.date.startsWith(S.reportYear))return false;
@@ -398,8 +402,8 @@ function reports(){
   return true;
  });
  return '<section class="rounded-xl border bg-white p-4 space-y-3"><h3 class="font-bold">Company Shared-Work Reports</h3><div class="flex gap-2 flex-wrap">'+
- '<select class="'+btn+'" onchange="companyDailyFilter(\'department\',this.value)">'+filters.filter(d=>S.actor.allDepartments||d==='All'||d===S.actor.department).map(d=>'<option '+(d===S.reportDepartment?'selected':'')+'>'+d+'</option>').join('')+'</select>'+
- '<select class="'+btn+'" onchange="companyDailyFilter(\'employee\',this.value)"><option value="All">All employees</option>'+S.staff.filter(x=>S.actor.allDepartments||x.department===S.actor.department).map(x=>'<option value="'+h(x.id)+'" '+(x.id===S.reportEmployee?'selected':'')+'>'+h(x.name)+'</option>').join('')+'</select>'+
+ '<select class="'+btn+'" onchange="companyDailyFilter(\'department\',this.value)">'+filters.filter(d=>S.actor.allDepartments&&(S.managerDepartment==='All'||d===S.managerDepartment)||!S.actor.allDepartments&&(d===S.actor.department)).map(d=>'<option '+(d===S.reportDepartment?'selected':'')+'>'+d+'</option>').join('')+'</select>'+
+ '<select class="'+btn+'" onchange="companyDailyFilter(\'employee\',this.value)"><option value="All">All employees</option>'+S.staff.filter(x=>allowedDepartment(x.department)).map(x=>'<option value="'+h(x.id)+'" '+(x.id===S.reportEmployee?'selected':'')+'>'+h(x.name)+'</option>').join('')+'</select>'+
  '<input class="'+btn+'" style="width:110px" type="number" min="2020" max="2100" value="'+h(S.reportYear)+'" onchange="companyDailyFilter(\'year\',this.value)" aria-label="Year">'+
  '<select class="'+btn+'" onchange="companyDailyFilter(\'quarter\',this.value)">'+['All','1','2','3','4'].map(x=>'<option '+(x===S.reportQuarter?'selected':'')+' value="'+x+'">'+(x==='All'?'All quarters':'Q'+x)+'</option>').join('')+'</select>'+
  '<select class="'+btn+'" onchange="companyDailyFilter(\'month\',this.value)">'+['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))].map(x=>'<option '+(x===S.reportMonth?'selected':'')+'>'+x+'</option>').join('')+'</select></div>'+
@@ -544,7 +548,23 @@ window.companyProjectOpenHistory=async id=>{
 };
 
 window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;if(!t.id&&!confirmProjectDuplicateTask(t.title))return;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
-window.companyDailyTab=tab=>{S.tab=tab;render()};
+window.companyDailyTab=tab=>{
+ const manager=managerMode();
+ const valid=manager?['Overview','Daily Plans & Results','Tasks','Support Requests','Approvals','Reports']:
+   projectMode()?['My Daily','To-Do','Support Requests']:['My Daily','Tasks','Support Requests'];
+ if(!valid.includes(tab))return;
+ S.tab=tab;render();
+};
+window.companyDailyDepartment=value=>{
+ if(!managerMode()||!S.actor?.allDepartments)return;
+ if(value!=='All'&&!availableDepartments().includes(value))return;
+ S.managerDepartment=value;S.reportDepartment=value==='All'?'All':value;S.reportEmployee='All';
+ render();
+};
+window.companyDailyOpenSalesReview=()=>{
+ if(!(managerMode()&&allowedDepartment('Sales')&&window.LICompanyDailyLegacy?.authorized?.().sales))return;
+ window.go('sales-daily-review');
+};
 window.companyProjectTodoFilter=(field,value)=>{
  if(!projectMode()||!['todoStatus','todoPriority','todoSort'].includes(field))return;
  S[field]=String(value);render();
