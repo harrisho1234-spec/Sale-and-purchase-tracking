@@ -7,7 +7,9 @@ const H='rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-stone-50';
 const role=()=>String(state?.profile?.role||'');
 const id=()=>String(state?.user?.id||'');
 const canSales=()=>['sales','manager','admin','super_admin'].includes(role());
-const canMarketing=()=>['marketing','marketing_manager','admin','super_admin'].includes(role());
+// Marketing is temporarily excluded from the *unified* Company Daily bridge.
+ // The separate Marketing app/module and its database are unchanged.
+ const canMarketing=()=>false;
 const staffSales=()=>role()==='sales';
 const staffMarketing=()=>role()==='marketing'||role()==='marketing_manager';
 const date=v=>String(v||'').slice(0,10);
@@ -280,20 +282,35 @@ function filters(r,f){
  return true;
 }
 function reportPanel(f){
- if(!canSales()&&!canMarketing())return '';
- const all=reports(),visible=all.filter(r=>filters(r,f));
+ if(!canSales())return '';
+ const rows=reports().filter(r=>r.department==='Sales'&&filters(r,f)).sort((a,b)=>b.workDate.localeCompare(a.workDate));
  const coverage=S.salesCoverage.map(x=>x.join(' to ')).join('; ');
- return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold">Connected Sales & Marketing reports</h3>'+
- '<p class="text-xs text-slate-500">Read-only, linked to original Google Sheets. '+visible.length+' submissions shown for the selected filters.</p></div>'+
- (canSales()?'<button class="'+H+'" onclick="companyDailyLegacyLoadPeriod()">Load Sales for selected period</button>':'')+'</div>'+
- (canSales()?'<p class="text-xs text-slate-500">Sales coverage loaded: '+esc(coverage||'Not available')+'. For a full month, quarter, or year click Load Sales for selected period.</p>':'')+
- warning('salesReports')+warning('marketing')+
- (visible.length?visible.slice(0,250).sort((a,b)=>b.workDate.localeCompare(a.workDate)).map(r=>
- '<div class="flex flex-wrap items-center justify-between border rounded-lg p-3 gap-2"><div class="text-sm"><b>'+esc(r.workDate)+' · '+esc(r.staffName)+'</b>'+
- '<p class="text-xs text-slate-500">'+esc(r.department)+' · AM '+(r.morningDone?'Submitted':'Pending')+' · PM '+(r.eveningDone?'Submitted':'Pending')+'</p>'+
- '<div class="text-xs">'+(r.results||[]).slice(0,5).map(t=>esc(t.title)+' — '+esc(t.status)).join(' · ')+'</div></div>'+
- sourceButton(r.source==='sales'?'sales-daily-review':'marketing','Open original')+'</div>').join(''):'<p class="text-sm text-slate-500">No connected reports match these filters in the loaded data.</p>')+'</section>';
+ const pageSize=20;
+ const page=Number(VIEW.reportPage)||1;
+ const max=Math.max(1,Math.ceil(rows.length/pageSize));
+ VIEW.reportPage=Math.min(Math.max(page,1),max);
+ const visible=rows.slice((VIEW.reportPage-1)*pageSize,VIEW.reportPage*pageSize);
+ return '<section class="rounded-xl border bg-white p-4 space-y-3">'+
+ '<div class="flex justify-between items-center flex-wrap gap-3"><div><h3 class="font-bold">Sales Daily Reports</h3>'+
+ '<p class="text-xs text-slate-500">Original Sales Google Sheet · '+rows.length+' reports matching filters</p></div>'+
+ '<button class="'+H+'" onclick="companyDailyLegacyLoadPeriod()">Load Sales for selected period</button></div>'+
+ '<p class="text-xs text-slate-500">Loaded period: '+esc(coverage||'Not available')+'</p>'+
+ warning('salesReports')+
+ '<div class="overflow-x-auto rounded-lg border"><table class="min-w-[600px] w-full text-left text-xs">'+
+ '<thead class="bg-stone-50 text-stone-500"><tr><th class="p-3">Date</th><th class="p-3">Salesperson</th><th class="p-3">Morning</th><th class="p-3">Evening</th><th class="p-3">Action</th></tr></thead><tbody>'+
+ (visible.length?visible.map(r=>'<tr class="border-t"><td class="p-3 whitespace-nowrap">'+esc(r.workDate)+'</td>'+
+ '<td class="p-3 font-semibold">'+esc(r.staffName)+'</td>'+
+ '<td class="p-3">'+(r.morningDone?'Submitted':'Missing')+'</td>'+
+ '<td class="p-3">'+(r.eveningDone?'Submitted':'Pending')+'</td>'+
+ '<td class="p-3">'+sourceButton('sales-daily-review','Open Sales Review')+'</td></tr>').join(''):'<tr><td colspan="5" class="p-4 text-slate-500">No Sales reports match the current filters.</td></tr>')+
+ '</tbody></table></div>'+
+ '<div class="flex gap-3 justify-between items-center text-xs"><span>Page '+VIEW.reportPage+' of '+max+'</span><div class="flex gap-2">'+
+ '<button class="'+H+'" onclick="companyLegacyReportPage(-1)" '+(VIEW.reportPage===1?'disabled':'')+'>Previous</button>'+
+ '<button class="'+H+'" onclick="companyLegacyReportPage(1)" '+(VIEW.reportPage===max?'disabled':'')+'>Next</button></div></div>'+
+ '</section>';
 }
+window.companyLegacyReportPage=delta=>{VIEW.reportPage=Math.max(1,(VIEW.reportPage||1)+Number(delta||0));window.companyDailyLegacyRender?.()};
+
 async function loadPeriod(f){
  if(!canSales())return;
  const year=Number(f.year);if(!Number.isInteger(year)||year<2020||year>2100)throw Error('Choose a valid year');
