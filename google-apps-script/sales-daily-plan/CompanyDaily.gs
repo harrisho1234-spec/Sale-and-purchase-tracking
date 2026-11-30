@@ -137,6 +137,23 @@ function cdSaveTask(ss,a,p){return cdWithLock(function(){
  }
  sh.appendRow(row);cdAudit(ss,a,'CREATE_TASK','task',key,{},cdTask(row));return cdTask(row);
 })}
+// Admin-only task removal from active work. Preserve the row and audit trail,
+// because submitted Morning Plans refer to immutable task IDs.
+function cdDeleteTask(ss,a,p){return cdWithLock(function(){
+ if(!['admin','super_admin'].includes(String(a.role||''))||a.all_departments!==true)
+  throw Error('Only Admin or Super Admin can delete company tasks');
+ const id=cdRaw(p.id,80),confirmation=cdRaw(p.confirm,20);
+ if(!id||confirmation!=='DELETE')throw Error('Type DELETE to confirm');
+ const sh=cdTab(ss,'tasks'),found=cdRows(sh).find(x=>x.r[0]===id);
+ if(!found)throw Error('Task not found');
+ const before=cdTask(found.r);
+ if(before.status==='Cancelled')throw Error('Task is already removed from active work');
+ const row=cdPad(found.r,CD_HEADERS.tasks.length);
+ row[10]='Cancelled';row[17]=new Date().toISOString();
+ sh.getRange(found.n,1,1,CD_HEADERS.tasks.length).setValues([row]);
+ cdAudit(ss,a,'ADMIN_REMOVE_TASK','task',id,before,cdTask(row));
+ return {id,deleted:true,archived:true,note:'Removed from active work; submitted plans and audit preserved'};
+})}
 function cdDecide(ss,a,p){return cdWithLock(function(){
  const sh=cdTab(ss,'tasks'),f=cdRows(sh).find(x=>x.r[0]===String(p.id||''));
  if(!f)throw Error('Task not found');
@@ -312,6 +329,7 @@ function cdProjectSaveAmEdit(ss,a,p){return cdWithLock(function(){
 function companyDispatch(ss,a,action,p){
  if(action==='company_list')return cdList(ss,a);
  if(action==='company_save_task')return cdSaveTask(ss,a,p);
+ if(action==='company_delete_task')return cdDeleteTask(ss,a,p);
  if(action==='company_project_task_history')return cdProjectTaskHistory(ss,a,p);
  if(action==='company_decide_request')return cdDecide(ss,a,p);
  if(action==='company_submit_am')return cdSubmitAM(ss,a,p);
