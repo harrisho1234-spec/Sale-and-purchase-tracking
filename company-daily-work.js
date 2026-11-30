@@ -669,7 +669,7 @@ window.companyDailyLegacyLoadPeriod=async()=>{
  }catch(e){say(e.message,true);render()}
 };
 const oldNav=window.navItems;
-if(typeof oldNav==='function')window.navItems=function(){const items=oldNav.apply(this,arguments);const role=String(state.profile?.role||'');if(['project','project_manager','product_assistant','product_manager'].includes(role)){
+if(typeof oldNav==='function')window.navItems=function(){const items=(oldNav.apply(this,arguments)||[]).filter(x=>x[0]!=='sales-daily-review');const role=String(state.profile?.role||'');if(['project','project_manager','product_assistant','product_manager'].includes(role)){
  // Project / Product role determines the daily-work workflow, not an absolute
  // ban on every other navigation tab. Permission overrides remain authoritative.
  const rolePages=[
@@ -694,16 +694,16 @@ if(typeof oldNav==='function')window.navItems=function(){const items=oldNav.appl
  for(const item of rolePages)if(access(item[3])&&
    (typeof window.canAccessAppPage!=='function'||window.canAccessAppPage(item[0])))
    add(item.slice(0,3));
- add([PAGE,'Daily Work · All Departments','☷']);
+ add([PAGE,'Daily Work Management','☷']);
  return visible;
-}if(allowed()&&!items.some(x=>x[0]===PAGE)){const index=items.findIndex(x=>x[0]==='sales-daily');items.splice(index<0?items.length:index+1,0,[PAGE,'Daily Work · All Departments','☷'])}return items};
+}if(allowed()&&!items.some(x=>x[0]===PAGE)){const index=items.findIndex(x=>x[0]==='sales-daily');items.splice(index<0?items.length:index+1,0,[PAGE,'Daily Work Management','☷'])}return items};
 const oldGo=window.go;
 window.go=async function(page){
  if(page!==PAGE)return oldGo.apply(this,arguments);
  if(!allowed())return say('Daily Work access requires an authorized department account',true);
  state.page=PAGE;renderNav();
- document.getElementById('pageTitle').textContent='Daily Work · All Departments';
- document.getElementById('pageSubtitle').textContent='Morning plans, results, support requests and management reviews';
+ document.getElementById('pageTitle').textContent='Daily Work Management';
+ document.getElementById('pageSubtitle').textContent='Morning plans, results, tasks and reviews · scoped by department permissions';
  await load();
 };
 })();
