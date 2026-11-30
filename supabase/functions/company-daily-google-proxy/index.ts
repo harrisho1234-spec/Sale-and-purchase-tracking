@@ -12,7 +12,14 @@ Deno.serve(async req=>{
  if(origin&&!ORIGINS.has(origin))return reply({ok:false,error:"Unrecognized site"},403,origin);
  const auth=req.headers.get("authorization")||"",token=auth.replace(/^Bearer\s+/i,"");
  if(!/^Bearer\s+\S+$/i.test(auth)||token.length<20||token.length>6000)return reply({ok:false,error:"Sign in to Daily Work"},401,origin);
- const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_ANON_KEY");
+ // Use the same public project API key as the signed-in browser request.
+ // Projects using sb_publishable keys may reject old rotated ANON_KEY secrets.
+ // Both browser API key and user JWT are checked by Supabase upstream; the
+ // /auth/v1/user endpoint still verifies the actual signed-in user.
+ const url=Deno.env.get("SUPABASE_URL");
+ const clientKey=req.headers.get("apikey")||"";
+ const configuredKey=Deno.env.get("SUPABASE_ANON_KEY")||"";
+ const key=/^(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)$/.test(clientKey)?clientKey:configuredKey;
  if(!url||!key)return reply({ok:false,error:"Authentication unavailable"},503,origin);
  try{
   const raw=await req.text();
@@ -27,8 +34,9 @@ Deno.serve(async req=>{
    fetch(url+"/auth/v1/user",{headers}),
    fetch(url+"/rest/v1/rpc/get_company_daily_connection",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:"{}"})
   ]);
-  if(!identity.ok)return reply({ok:false,error:"Session expired"},401,origin);
-  if(!config.ok)return reply({ok:false,error:"Daily Work role not authorized"},403,origin);
+  if(!identity.ok)return reply({ok:false,error:
+   identity.status===401?"Session verification failed. Sign out and sign in again; if this persists contact Admin.":"Authentication service error ("+identity.status+")."},identity.status===401?401:502,origin);
+  if(!config.ok)return reply({ok:false,error:config.status===401?"Daily Work session was not accepted by the database":"Daily Work access denied ("+config.status+")"},config.status===401?401:403,origin);
   const cfg=await config.json(),script=String(cfg.script_url||"");
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(script))
    return reply({ok:false,error:"Google Sheets connection not configured",needs_setup:true},503,origin);
