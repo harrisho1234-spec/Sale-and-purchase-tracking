@@ -12,8 +12,8 @@ const btn='rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-stone-50';
 const solid='rounded-lg px-3 py-2 text-xs font-semibold bg-[#211d18] text-white';
 const projectMode=()=>String(state?.profile?.role||'')==='project';
 const managerMode=()=>!!(S.actor&&(S.actor.canReview||S.actor.allDepartments));
-const allowedDepartment=d=>!S.actor?.allDepartments?d===S.actor?.department:(S.managerDepartment==='All'||d===S.managerDepartment);
-const availableDepartments=()=>S.actor?.allDepartments?[...new Set(['Sales','Marketing','Project','Stock','Product Assistant',...(S.staff||[]).map(x=>x.department),...(S.daily||[]).map(x=>x.department)].filter(Boolean))].sort():[S.actor?.department].filter(Boolean);
+const allowedDepartment=d=>d!=='Marketing'&&(!S.actor?.allDepartments?d===S.actor?.department:(S.managerDepartment==='All'||d===S.managerDepartment));
+const availableDepartments=()=>S.actor?.allDepartments?[...new Set(['Sales','Project','Stock','Product Assistant',...(S.staff||[]).map(x=>x.department),...(S.daily||[]).map(x=>x.department)].filter(x=>x&&x!=='Marketing'))].sort():[S.actor?.department].filter(x=>x&&x!=='Marketing');
 
 function projectDue(date){
  const start=Date.parse(String(date)+'T10:00:00+07:00');
@@ -72,7 +72,7 @@ function current(){return S.daily.find(r=>r.date===S.date&&String(r.userId)===St
 function taskById(id){return S.tasks.find(x=>String(x.id)===String(id))}
 function header(){
  const manager=managerMode();
- const tabs=manager?['Overview','Daily Plans & Results','Tasks','Support Requests','Approvals','Reports']:
+ const tabs=manager?['Overview','Daily Plans & Results','Tasks','Approvals','Reports']:
   projectMode()?['My Daily','To-Do','Support Requests']:['My Daily','Tasks','Support Requests'];
  const dept=S.actor?.allDepartments?S.managerDepartment:S.actor?.department;
  const picker=manager&&S.actor.allDepartments?
@@ -102,8 +102,7 @@ function managerOverview(){
  ['Evening results',day.filter(x=>x.pmStatus==='Submitted').length],['Pending reviews',pending.length],['Overdue tasks',overdue.length]];
  const name=id=>S.staff.find(x=>String(x.id)===String(id))?.name||'Employee';
  const legacy=window.LICompanyDailyLegacy?.authorized?.()||{};
- const original=(legacy.sales&&allowedDepartment('Sales')?'<button type="button" class="'+btn+'" onclick="companyDailyOpenSalesReview()">Sales Team Daily Review</button>':'')+
- (legacy.marketing&&allowedDepartment('Marketing')?'<button type="button" class="'+btn+'" onclick="go(&quot;marketing&quot;)">Marketing Workspace</button>':'');
+ const original=(legacy.sales&&allowedDepartment('Sales')?'<button type="button" class="'+btn+'" onclick="companyDailyOpenSalesReview()">Open Sales Team Review</button>':'');
  return '<section class="space-y-3">'+
  '<div class="rounded-xl border bg-white p-4"><div class="flex gap-3 justify-between items-center flex-wrap"><div><h3 class="font-bold">Daily Overview</h3><p class="text-xs text-gray-500">Current Company Daily data · '+h(S.date)+'</p></div>'+
  '<input aria-label="Work date" class="'+btn+'" type="date" value="'+h(S.date)+'" onchange="companyDailyDate(this.value)"></div>'+
@@ -111,8 +110,8 @@ function managerOverview(){
  '<div class="rounded-xl border bg-white p-4"><div class="flex justify-between items-center gap-3"><h3 class="font-bold">Attention required</h3><button class="'+btn+'" onclick="companyDailyTab(&quot;Approvals&quot;)">Manage reviews</button></div>'+
  (pending.length?pending.slice(0,8).map(x=>'<div class="flex justify-between border-t py-2 text-sm"><span>'+h(name(x.userId))+' · '+h(x.department)+' · '+h(x.date)+'</span><span class="text-amber-700">Review required</span></div>').join(''):'<p class="text-sm text-gray-500 mt-2">No pending Company Daily reviews in this scope.</p>')+'</div>'+
  '<div class="rounded-xl border bg-white p-4"><div class="flex justify-between items-center gap-3"><h3 class="font-bold">Plans & results · '+h(S.date)+'</h3><button class="'+btn+'" onclick="companyDailyTab(&quot;Daily Plans & Results&quot;)">Open plans</button></div>'+
- (day.length?day.map(x=>'<div class="border-t py-2 text-sm"><b>'+h(name(x.userId))+'</b> · '+h(x.department)+'<p class="text-xs text-gray-500">AM: '+h(x.amStatus)+' · PM: '+h(x.pmStatus)+'</p></div>').join(''):'<p class="text-sm text-gray-500 mt-2">No Company Daily plans for this date. Sales and Marketing legacy reports are accessible below.</p>')+'</div>'+
- (original?'<div class="rounded-xl border bg-white p-4"><h3 class="font-bold mb-2">Original department workflows</h3><p class="text-xs text-gray-500 mb-2">Existing Sales/Marketing reports stay in their original systems.</p><div class="flex flex-wrap gap-2">'+original+'</div></div>':'')+'</section>';
+ (day.length?day.map(x=>'<div class="border-t py-2 text-sm"><b>'+h(name(x.userId))+'</b> · '+h(x.department)+'<p class="text-xs text-gray-500">AM: '+h(x.amStatus)+' · PM: '+h(x.pmStatus)+'</p></div>').join(''):'<p class="text-sm text-gray-500 mt-2">No Company Daily plans for this date. Sales reports remain accessible through the Sales review link.</p>')+'</div>'+
+ (original?'<div class="rounded-xl border bg-white p-4"><h3 class="font-bold mb-2">Sales review workflow</h3><p class="text-xs text-gray-500 mb-2">Existing Sales reports remain in their original system.</p><div class="flex flex-wrap gap-2">'+original+'</div></div>':'')+'</section>';
 }
 function managerPlans(){
  if(!managerMode())return '';
@@ -125,7 +124,7 @@ function managerPlans(){
  '<div class="mt-2 text-xs">'+(x.results||[]).map(y=>'<p>'+h(taskById(y.id)?.title||'Task')+' — '+h(y.status||'')+' · '+h(y.result||'')+'</p>').join('')+'</div></div>').join(''):'<p class="text-sm text-gray-500">No Company Daily submissions for this date.</p>')+
  '<div class="flex gap-2 flex-wrap"><button class="'+btn+'" onclick="companyDailyTab(&quot;Reports&quot;)">Historical Reports</button>'+
  (legacy.sales&&allowedDepartment('Sales')?'<button class="'+btn+'" onclick="companyDailyOpenSalesReview()">Open Sales Review</button>':'')+
- (legacy.marketing&&allowedDepartment('Marketing')?'<button class="'+btn+'" onclick="go(&quot;marketing&quot;)">Marketing Workspace</button>':'')+'</div></section>';
++'</div></section>';
 }
 function render(){
  if(state.page!==PAGE)return;
@@ -134,10 +133,10 @@ function render(){
  const body=managerMode()?(
    S.tab==='Overview'?managerOverview():
    S.tab==='Daily Plans & Results'?managerPlans():
-   S.tab==='Tasks'?((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&['Sales','Marketing'].includes(S.actor.department))?(legacy?.tasksPanel()||''):'')+tasks():
+   S.tab==='Tasks'?((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&S.actor.department==='Sales')?(legacy?.tasksPanel()||''):'')+tasks():
    S.tab==='Support Requests'?requests():
    S.tab==='Approvals'?projectApprovals():
-   reports()+((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&['Sales','Marketing'].includes(S.actor.department))?(legacy?.reportPanel({department:S.actor.allDepartments?S.managerDepartment:S.actor.department,year:S.reportYear,month:S.reportMonth,quarter:S.reportQuarter,employee:S.reportEmployee})||''):'')
+   reports()+((S.actor.allDepartments&&S.managerDepartment==='All'||!S.actor.allDepartments&&S.actor.department==='Sales')?(legacy?.reportPanel({department:S.actor.allDepartments?S.managerDepartment:S.actor.department,year:S.reportYear,month:S.reportMonth,quarter:S.reportQuarter,employee:S.reportEmployee})||''):'')
  ):(S.tab==='My Daily'?(legacy?.daily(S.date)||'')+projectSummary()+daily():
    S.tab==='To-Do'&&projectMode()?projectTodo():
    S.tab==='Tasks'?(legacy?.tasksPanel()||'')+tasks():
@@ -352,7 +351,7 @@ function projectTodo(){
   }).join(''):'<div class="rounded-xl border bg-white p-6 text-sm text-gray-500">No Project To-Do tasks match these filters. Use + New To-Do to add a task.</div>')+'</div></section>';
 }
 function tasks(){
- const list=S.tasks.filter(t=>allowedDepartment(t.department)&&(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
+ const list=S.tasks.filter(t=>allowedDepartment(t.department)&&!['Completed','Cancelled'].includes(t.status)&&(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
  return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex justify-between items-center"><h3 class="font-bold">New Company Shared-Work Tasks</h3><span class="text-xs text-slate-500">'+list.length+' visible</span></div><input id="companySearch" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Search tasks" value="'+h(S.search)+'" oninput="companyDailySearch(this.value)">'+
  (list.length?list.map(t=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"><div><b class="text-sm">'+h(t.title)+'</b><p class="text-xs text-gray-500">'+h(t.department)+' · '+h(t.category)+' · '+h(t.assignee)+' · Due '+h(t.dueDate||'Not set')+'</p><p class="text-xs">'+h(t.requestStatus)+' · '+h(t.status)+' · '+h(t.progress)+'%</p>'+(t.relatedRef?'<p class="text-xs">Related: '+h(t.relatedRef)+'</p>':'')+'</div><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details / Update</button></div>').join(''):'<p class="text-sm text-gray-500">No tasks match this search.</p>')+'</section>';
 }
@@ -366,8 +365,7 @@ function projectApprovals(){
  if(!(S.actor?.canReview||S.actor?.allDepartments))return '<p>Manager/Admin approval access required.</p>';
  const permitted=r=>r.department==='Project'&&allowedDepartment('Project')&&(S.actor.allDepartments||S.actor.department==='Project');
  const original=window.LICompanyDailyLegacy?.authorized?.()||{};
- const shortcuts=(original.sales&&allowedDepartment('Sales')?'<button class="'+btn+'" onclick="companyDailyOpenSalesReview()">Review Sales Daily Plans</button>':'')+
-   (original.marketing&&allowedDepartment('Marketing')?'<button class="'+btn+'" onclick="go(&quot;marketing&quot;)">Marketing Management</button>':'');
+ const shortcuts=original.sales&&allowedDepartment('Sales')?'<button class="'+btn+'" onclick="companyDailyOpenSalesReview()">Review Sales Daily Plans</button>':'';
   const projects=S.daily.filter(permitted).sort((a,b)=>b.date.localeCompare(a.date));
  const pending=projects.filter(r=>
   r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review')||
@@ -391,7 +389,7 @@ function projectApprovals(){
 }
 function reports(){
  if(!S.actor?.canReview)return '<p>Department reports require manager access.</p>';
- const filters=['All','Sales','Marketing','Stock','Project','Product Assistant'];
+ const filters=['All','Sales','Project','Stock','Product Assistant'];
  const visible=S.daily.filter(r=>{
   if(!allowedDepartment(r.department))return false;
   if(S.reportDepartment!=='All'&&r.department!==S.reportDepartment)return false;
@@ -550,7 +548,7 @@ window.companyProjectOpenHistory=async id=>{
 window.companyDailySave=async ev=>{ev.preventDefault();const t=Object.fromEntries(new FormData(ev.target).entries());if(t.id&&!t.assigneeId)t.assigneeId=taskById(t.id)?.assigneeId;if(!t.id&&!confirmProjectDuplicateTask(t.title))return;try{await api('company_save_task',t);closeModal();say('Daily Work task saved');await load()}catch(e){say(e.message,true)}};
 window.companyDailyTab=tab=>{
  const manager=managerMode();
- const valid=manager?['Overview','Daily Plans & Results','Tasks','Support Requests','Approvals','Reports']:
+ const valid=manager?['Overview','Daily Plans & Results','Tasks','Approvals','Reports']:
    projectMode()?['My Daily','To-Do','Support Requests']:['My Daily','Tasks','Support Requests'];
  if(!valid.includes(tab))return;
  S.tab=tab;render();
