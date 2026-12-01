@@ -264,12 +264,29 @@ async function load(force){
   X.plan=plan.data||{};
  }catch(err){
   if(X.uid===uid&&X.year===year)X.error=err.message||'Cannot load shared targets';
- }finally{if(X.uid===uid&&X.year===year){X.busy=false;draw()}}
+ }finally{if(X.uid===uid&&X.year===year){
+   X.busy=false;
+   // Refresh the upper Sales Rep Allocation table when shared credit finishes loading.
+   if(typeof oldRender==='function'&&X.S)oldRender(X.S);
+   draw();
+ }}
 }
+// One credit source for the management report and shared-goal workspace.
+// Do not disclose the management-only workspace to sales-only accounts.
+window.getSharedSalesTargetCredits=function(S){
+ if(!manager())return null;
+ const uid=String(state?.user?.id||'');
+ if(!uid||X.uid!==uid||X.year!==Number(S?.year)||!X.loaded||X.error)
+   return {ready:false};
+ const previous=X.S;
+ X.S=S;
+ try{return {ready:true,credits:earnedCredit().credits}}
+ finally{X.S=previous}
+};
 const oldRender=window.renderSalesTargetsPanel;
 window.renderSalesTargetsPanel=function(S){
- if(typeof oldRender==='function')oldRender(S);
  X.S=S;
+ if(typeof oldRender==='function')oldRender(S);
  if(!manager())return;
  load(false);
 };
