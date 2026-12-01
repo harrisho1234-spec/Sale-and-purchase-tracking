@@ -128,3 +128,17 @@ test('upper rep actual uses the same approved and project credit totals as the s
  assert.equal(originalSum,9000,'other-category row is excluded in credited totals');
  assert.match(fs.readFileSync(path.join(__dirname,'..','sales-targets.js'),'utf8'),/sharing\.credits\.get\(String\(rep\.id\)\)/);
 });
+
+test('regular invoice credit sharing is management only and uses existing approval RPC',()=>{
+ const invoice=fs.readFileSync(path.join(__dirname,'..','sales-edit-reports.js'),'utf8');
+ assert.match(invoice,/\['manager','admin','super_admin'\]\.includes\(role\(\)\) && flow\(o\)==='stock_sale'/);
+ assert.match(invoice,/openTargetCreditProposalForOrder\(o\.id\)/);
+ assert.match(source,/window\.openTargetCreditProposalForOrder=async function/);
+ assert.match(source,/if\(!manager\(\)\)return msg\('Manager or Admin access required\.'/);
+ assert.match(source,/propose_sales_target_credit/);
+ assert.match(source,/Admin approval is required/);
+ assert.match(source,/This does not split individual invoices separately/);
+ const sql=fs.readFileSync(path.join(__dirname,'..','supabase/migrations/20261118_cross_department_shared_targets_and_credit.sql'),'utf8');
+ assert.match(sql,/public\.current_app_role\(\) not in \('manager','admin','super_admin'\)/);
+ assert.match(sql,/public\.can_view_sales_order\(p_order_id\)/);
+});
