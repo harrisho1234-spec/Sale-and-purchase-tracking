@@ -104,3 +104,12 @@ test('shared-goal deletion requires confirmation, exact ID and permission-checke
  assert.doesNotMatch(migration,/(delete|update)\s+from\s+public\.sales_orders/i);
  assert.doesNotMatch(migration,/(delete|update)\s+from\s+public\.sales_target_credit_shares/i);
 });
+
+test('dashboard separates annual personal quota and non-additive Project subgoals',()=>{
+ assert.match(source,/Annual personal quota/);
+ assert.match(source,/Annual Project subgoal \(not additive\)/);
+ assert.match(source,/Period credited actual/);
+ assert.match(source,/projectSubgoals=new Map\(\)/);
+ assert.match(source,/projectSubgoals\.has\(String\(p\.id\)\)/);
+ assert.match(source,/Annual shared goal:/);
+});
