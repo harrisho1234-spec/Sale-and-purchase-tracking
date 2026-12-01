@@ -84,6 +84,7 @@ function earnedCredit() {
 
   const credits = new Map();
   const goalCredits = new Map();
+  const categoryCredits = new Map();
   const rows = reportRows();
 
   let companyActual = 0;
@@ -122,6 +123,8 @@ function earnedCredit() {
       );
 
       attributed += value;
+      if(!categoryCredits.has(share.id))categoryCredits.set(share.id,{project:0,showroom:0});
+      categoryCredits.get(share.id)[kind(r)==='PJ'?'project':'showroom']+=value;
 
       // Track Project goal achievement separately
       // from the person's normal Showroom sales.
@@ -147,11 +150,25 @@ function earnedCredit() {
   return {
     credits,
     goalCredits,
+    categoryCredits,
     companyActual,
     attributed
   };
 }
 
+// A person's Project shared subgoal is a component of their existing annual quota.
+// Do not silently add a second quota or double-count credited revenue.
+function categoryAchievement(personalAnnual,projectAnnual,actuals,periodFactor){
+ const personal=n(personalAnnual),project=n(projectAnnual),factor=n(periodFactor);
+ const showroom=Math.max(0,personal-project);
+ const targets={project:project*factor,showroom:showroom*factor,overall:personal*factor};
+ const credited={project:n(actuals?.project),showroom:n(actuals?.showroom)};
+ credited.overall=credited.project+credited.showroom;
+ const status=(amount,target)=>target<=0?'No target':
+   amount+0.005>=target?'Target Achieved (100%+)':
+   (Math.max(0,amount/target*100)).toFixed(1)+'% achieved';
+ return {targets,credited,status,valid:project<=personal+0.005};
+}
 function panel(){
  const root=document.getElementById('salesTargetsPanel');
  if(!root)return null;
@@ -208,6 +225,23 @@ const actual = goalMemberCredits.get(String(m.id)) || 0;
      projectSubgoals.set(id,(projectSubgoals.get(id)||0)+n(goal.annual_target)*n(member.percentage)/100);
    }
  }
+ const achievementCards=eligible().filter(p=>projectSubgoals.has(String(p.id)) && planned.has(String(p.id)))
+  .map(p=>{
+   const id=String(p.id),annual=planned.get(id)||0,projectAnnual=projectSubgoals.get(id)||0;
+   const result=categoryAchievement(annual,projectAnnual,summary.categoryCredits.get(id),annualFactor);
+   const line=(title,actual,target)=>
+     '<div class="flex flex-wrap justify-between gap-2 border-t pt-2 text-xs"><span class="font-semibold">'+title+
+     '</span><span>'+money(actual)+' / '+money(target)+' · <b>'+h(result.status(actual,target))+'</b></span></div>';
+   return '<article class="rounded-xl border bg-white p-3 space-y-2">'+
+      '<div class="font-semibold text-sm">'+h(p.name)+'</div>'+
+      (!result.valid?'<p class="text-xs text-amber-700">Project subgoal is greater than the personal target; review allocations.</p>':'')+
+      line('Project',result.credited.project,result.targets.project)+
+      line('Showroom (RK / TK, non-Project)',result.credited.showroom,result.targets.showroom)+
+      line('Overall Personal',result.credited.overall,result.targets.overall)+
+      '<p class="text-[11px] text-gray-500">Annual quota '+money(annual)+
+       ' = Project '+money(projectAnnual)+' + Showroom '+money(Math.max(0,annual-projectAnnual))+
+       '. Period progress uses selected months/quarters. No extra company target.</p></article>';
+  }).join('');
  const staffRows=eligible().filter(p=>planned.has(String(p.id))||summary.credits.has(String(p.id))||projectSubgoals.has(String(p.id)))
   .sort((a,b)=>(summary.credits.get(String(b.id))||0)-(summary.credits.get(String(a.id))||0))
   .map(p=>'<tr class="border-t"><td class="p-2">'+h(p.name)+'<div class="text-[10px] text-gray-500">'+
@@ -230,10 +264,12 @@ const actual = goalMemberCredits.get(String(m.id)) || 0;
   '<p class="text-[11px] text-gray-500">Using the selected months or quarters, across the authorized report data. Staff attribution is based on the existing Actual Sales events (including returns), not a new invoice calculation. Shared target results are not added together for the company total.</p>'+
   '<div><div class="flex items-center justify-between"><h4 class="font-semibold text-sm">Shared Goals</h4><span class="text-xs text-gray-500">'+goals.length+' active</span></div>'+
   '<div class="grid md:grid-cols-2 gap-2 mt-2">'+(goalCards||'<p class="text-xs text-gray-500">No shared goals set for this year.</p>')+'</div></div>'+
+  '<div><h4 class="font-semibold text-sm mb-2">Separate Project & Showroom Target Achievement</h4>'+
+  '<div class="grid md:grid-cols-2 gap-2">'+(achievementCards||'<p class="text-xs text-gray-500">No staff currently have a Project subgoal within an allocated personal target.</p>')+'</div></div>'+
   '<div><h4 class="font-semibold text-sm mb-1">Personal quota vs Project shared subgoal</h4>'+
   '<p class="text-[11px] text-gray-500 mb-2">Annual personal quota is the salesperson’s allocation from the company 100%. Project shared subgoal is a separate breakdown (not another target). A staff member with 0 personal quota can still receive Project credit and have a shared subgoal. Period goals use the selected months/quarters.</p>'+
   '<div class="overflow-auto max-h-64"><table class="w-full text-xs"><thead><tr class="bg-gray-50"><th class="text-left p-2">Staff</th><th class="text-right p-2">Annual personal quota</th><th class="text-right p-2">Period personal goal</th><th class="text-right p-2">Annual Project subgoal (not additive)</th><th class="text-right p-2">Period credited actual</th></tr></thead><tbody>'+
-  (staffRows||'<tr><td colspan="3" class="p-3 text-gray-500">No individual target or credited sale.</td></tr>')+'</tbody></table></div></div>'+
+  (staffRows||'<tr><td colspan="5" class="p-3 text-gray-500">No individual target or credited sale.</td></tr>')+'</tbody></table></div></div>'+
   (pending.length?'<div><h4 class="font-semibold text-sm mb-2">Pending Sales Credit Approvals · '+pending.length+'</h4><div class="space-y-2">'+pending.map(r=>{
     const peopleLabel=(r.proposed||[]).map(a=>(staff.get(String(a.id))?.name||'Staff')+' '+n(a.percentage)+'%').join(' + ');
     return '<div class="flex flex-wrap justify-between gap-2 p-3 rounded-lg border text-xs"><div><b>'+h(r.order_id?.slice(0,8))+'</b> · '+h(peopleLabel)+
@@ -479,6 +515,6 @@ window.decideTargetCredit=async function(id,approve){
  await load(true);msg(approve?'Credit sharing approved.':'Credit sharing rejected.');
 };
 // Pure helpers exposed solely to facilitate deterministic regression testing.
-window.__sharedTargetMath={months,kind,earnedCredit,yearWeight,
+window.__sharedTargetMath={months,kind,earnedCredit,yearWeight,categoryAchievement,
  setState:(S,workspace,plan)=>{X.S=S;X.loaded=workspace;X.plan=plan;X.year=S.year}};
 })();
