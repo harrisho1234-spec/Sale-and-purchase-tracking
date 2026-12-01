@@ -142,3 +142,41 @@ test('regular invoice credit sharing is management only and uses existing approv
  assert.match(sql,/public\.current_app_role\(\) not in \('manager','admin','super_admin'\)/);
  assert.match(sql,/public\.can_view_sales_order\(p_order_id\)/);
 });
+
+test('Project and Showroom credit totals are separated without changing overall credit',()=>{
+ const {c,workspace,S}=scenario();
+ workspace.goals.push({id:'goal-pj',active:true,scope:'project',mode:'split',members:[
+   {id:'staff-a',percentage:50},{id:'staff-b',percentage:50}
+ ]});
+ S.rows.push(
+  {order_id:'project-1',order_date:'2026-11-10',sales_rep_id:'staff-a',sales_category:'project',business_code:'TK',actual_sales:20000},
+  {order_id:'project-1',order_date:'2026-11-11',sales_rep_id:'staff-a',sales_category:'project',business_code:'TK',actual_sales:-4000}
+ );
+ c.__sharedTargetMath.setState(S,workspace,{months:Array(12).fill(100/12)});
+ const result=c.__sharedTargetMath.earnedCredit();
+ assert.equal(result.categoryCredits.get('staff-a').project,8000);
+ assert.equal(result.categoryCredits.get('staff-b').project,8000);
+ assert.equal(result.categoryCredits.get('staff-a').showroom,15000);
+ assert.equal(result.categoryCredits.get('staff-b').showroom,9000);
+ assert.equal(result.credits.get('staff-a'),23000);
+ assert.equal(result.credits.get('staff-b'),17000);
+ assert.equal(result.companyActual,44000);
+ assert.equal(result.attributed,40000);
+});
+test('Bopha personal target displays independent Project, Showroom and overall achieved statuses',()=>{
+ const {c}=scenario();
+ const split=c.__sharedTargetMath.categoryAchievement(
+    900000,300000,{project:300000,showroom:450000},1);
+ assert.equal(split.targets.project,300000);
+ assert.equal(split.targets.showroom,600000);
+ assert.equal(split.targets.overall,900000);
+ assert.equal(split.status(split.credited.project,split.targets.project),'Target Achieved (100%+)');
+ assert.equal(split.status(split.credited.showroom,split.targets.showroom),'75.0% achieved');
+ assert.equal(split.status(split.credited.overall,split.targets.overall),'83.3% achieved');
+ const quarter=c.__sharedTargetMath.categoryAchievement(
+    900000,300000,{project:75000,showroom:150000},0.25);
+ assert.equal(quarter.targets.project,75000);
+ assert.equal(quarter.targets.showroom,150000);
+ assert.equal(quarter.status(quarter.credited.project,quarter.targets.project),'Target Achieved (100%+)');
+ assert.equal(quarter.status(quarter.credited.showroom,quarter.targets.showroom),'Target Achieved (100%+)');
+});
