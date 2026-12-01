@@ -35,27 +35,123 @@ function reportRows(){
  return (S.rows||[]).filter(r=>String(r.order_date||'').slice(0,4)===String(S.year)
    &&activeMonths.has(Number(String(r.order_date||'').slice(5,7)))&&kind(r)!=='OTHER');
 }
-function earnedCredit(){
- const staff=pmap(),overrides=new Map();
- (X.loaded?.credits||[]).forEach(a=>{
-  const key=String(a.order_id);
-  if(!overrides.has(key))overrides.set(key,[]);
-  overrides.get(key).push({id:String(a.id),percentage:n(a.percentage)});
- });
- const credits=new Map(), rows=reportRows();
- let companyActual=0,attributed=0;
- for(const r of rows){
-  const actual=n(r.actual_sales);companyActual+=actual;
-  const allocated=overrides.get(String(r.order_id))||
-    (r.sales_rep_id?[{id:String(r.sales_rep_id),percentage:100}]:[]);
-  for(const share of allocated){
-   const person=staff.get(share.id);
-   if(!person?.eligible||person.internal)continue;
-   const value=actual*share.percentage/100;
-   credits.set(share.id,(credits.get(share.id)||0)+value);
-   attributed+=value;
+
+function matchingProjectGoal(row, staff) {
+  if (kind(row) !== 'PJ' || !row.sales_rep_id) return null;
+
+  const ownerId = String(row.sales_rep_id);
+
+  const matches = (X.loaded?.goals || []).filter(goal => {
+    if (!goal.active || goal.scope !== 'project' ||
+        goal.mode !== 'split') return false;
+
+    const members = goal.members || [];
+
+    if (!members.some(m => String(m.id) === ownerId)) {
+      return false;
+    }
+
+    const total = members.reduce(
+      (sum, m) => sum + n(m.percentage), 0
+    );
+
+    return members.length >= 2 &&
+      Math.abs(total - 100) < 0.0001 &&
+      members.every(m => {
+        const person = staff.get(String(m.id));
+        return person?.eligible &&
+          !person.internal &&
+          n(m.percentage) > 0;
+      });
+  });
+
+  // Never guess when multiple rules match the same seller.
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function earnedCredit() {
+  const staff = pmap();
+  const overrides = new Map();
+
+  (X.loaded?.credits || []).forEach(a => {
+    const key = String(a.order_id);
+    if (!overrides.has(key)) overrides.set(key, []);
+    overrides.get(key).push({
+      id: String(a.id),
+      percentage: n(a.percentage)
+    });
+  });
+
+  const credits = new Map();
+  const goalCredits = new Map();
+  const rows = reportRows();
+
+  let companyActual = 0;
+  let attributed = 0;
+
+  for (const r of rows) {
+    const actual = n(r.actual_sales);
+    companyActual += actual;
+
+    const goal = matchingProjectGoal(r, staff);
+    const override = overrides.get(String(r.order_id));
+
+    const allocated = override ||
+      (goal
+        ? goal.members.map(m => ({
+            id: String(m.id),
+            percentage: n(m.percentage)
+          }))
+        : r.sales_rep_id
+          ? [{
+              id: String(r.sales_rep_id),
+              percentage: 100
+            }]
+          : []);
+
+    for (const share of allocated) {
+      const person = staff.get(share.id);
+
+      if (!person?.eligible || person.internal) continue;
+
+      const value = actual * share.percentage / 100;
+
+      credits.set(
+        share.id,
+        (credits.get(share.id) || 0) + value
+      );
+
+      attributed += value;
+
+      // Track Project goal achievement separately
+      // from the person's normal Showroom sales.
+      if (goal && goal.members.some(
+          m => String(m.id) === share.id
+      )) {
+        const key = String(goal.id);
+
+        if (!goalCredits.has(key)) {
+          goalCredits.set(key, new Map());
+        }
+
+        const memberCredits = goalCredits.get(key);
+
+        memberCredits.set(
+          share.id,
+          (memberCredits.get(share.id) || 0) + value
+        );
+      }
+    }
   }
- }
+
+  return {
+    credits,
+    goalCredits,
+    companyActual,
+    attributed
+  };
+}
+
  return {credits,companyActual,attributed};
 }
 function panel(){
