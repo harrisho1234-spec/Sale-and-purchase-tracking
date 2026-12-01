@@ -402,13 +402,15 @@ function orders(){
  }
  return [...byId.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,300);
 }
-window.openTargetCreditProposal=function(){
- const list=orders();if(!list.length)return msg('No sales orders found in the selected target period.',true);
- const opts=eligible().filter(p=>p.active).map(p=>'<option value="'+h(p.id)+'">'+h(p.name)+(p.source==='target_only'?' (no login)':'')+'</option>').join('');
+function renderTargetCreditProposal(list,participants){
+ if(!manager())return msg('Manager or Admin access required.',true);
+ if(!list.length)return msg('No sales orders found for sharing.',true);
+ if(!participants.length)return msg('No eligible staff found for sharing.',true);
+ const opts=participants.map(p=>'<option value="'+h(p.id)+'">'+h(p.name)+(p.source==='target_only'?' (no login)':'')+'</option>').join('');
  X.creditPersonOptions=opts;
  window.openModal('Propose Shared Sales Credit',
  '<div class="space-y-3 text-xs">'+
- '<p class="text-gray-600">Credit allocations apply to the selected order and all its recognized invoice, payment and return events. The company Actual Sales figure does not change. Admin approval is required.</p>'+
+ '<p class="text-gray-600"><b>Order-wide sales credit allocation.</b> This applies to all recognized invoice, payment and return events for the selected order. This does not split individual invoices separately if an SR contains multiple issued invoices. Company revenue is unchanged. Admin approval is required.</p>'+
  '<label class="block font-semibold">Sale / Order<select id="targetCreditOrder" class="border rounded-lg p-2 w-full mt-1">'+
  list.map(o=>'<option value="'+h(o.id)+'">'+h(o.number)+' · '+h(o.date)+' · '+money(o.amount)+'</option>').join('')+'</select></label>'+
  '<div id="targetCreditRows" class="space-y-2"></div>'+
@@ -417,6 +419,27 @@ window.openTargetCreditProposal=function(){
  '<div class="flex justify-end">'+button('Submit for approval','submitTargetCreditProposal()','bg-[#211d18] text-white')+'</div></div>');
  window.addTargetCreditPerson();
  window.addTargetCreditPerson();
+}
+window.openTargetCreditProposal=function(){
+ const list=orders();
+ renderTargetCreditProposal(list,eligible().filter(p=>p.active));
+};
+// From a regular invoice card: use the existing audited, approval-based
+// ORDER allocation. Never pretend this is a per-part split of multiple SR invoices.
+window.openTargetCreditProposalForOrder=async function(orderId){
+ if(!manager())return msg('Manager or Admin access required.',true);
+ const order=(window.trackingRedesign?.salesOrders||[]).find(o=>String(o.id)===String(orderId));
+ if(!order)return msg('Invoice not available. Refresh Sales Tracking.',true);
+ if(String(order.sales_flow_type||order.order_type)==='pre_order')
+   return msg('This SR may contain multiple issued invoices. Use order-wide Share a Sale only if all invoices have the same credit allocation.',true);
+ try{
+   const year=Number(String(order.order_date||'').slice(0,4))||new Date().getFullYear();
+   const workspace=await db.rpc('get_sales_target_sharing_workspace',{p_year:year});
+   if(workspace.error)throw workspace.error;
+   const participants=(workspace.data?.people||[]).filter(p=>p.eligible&&!p.internal&&p.active);
+   const label=order.sales_invoice_no||order.invoice_no||order.order_no||String(orderId).slice(0,8);
+   renderTargetCreditProposal([{id:String(orderId),number:label,date:order.order_date,amount:order.order_total}],participants);
+ }catch(err){msg(err.message||'Could not open sales sharing',true)}
 };
 window.addTargetCreditPerson=function(){
  const root=document.getElementById('targetCreditRows');if(!root)return;
@@ -432,6 +455,7 @@ window.addTargetCreditPerson=function(){
  if(count===1){const el=row.querySelector('select');if(el?.options?.length>1)el.selectedIndex=1}
 };
 window.submitTargetCreditProposal=async function(){
+ if(!manager())return msg('Manager or Admin access required.',true);
  const order=document.getElementById('targetCreditOrder')?.value;
  const reason=String(document.getElementById('targetCreditReason')?.value||'').trim();
  const entries=[...document.querySelectorAll('.targetCreditPerson')].map(row=>({
