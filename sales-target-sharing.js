@@ -173,11 +173,20 @@ function draw(){
  const goals=data.goals||[];
  const goalCards=goals.map(g=>{
    const members=g.members||[];
-   const earned=members.reduce((sum,m)=>sum+(summary.credits.get(String(m.id))||0),0);
+   const goalMemberCredits =
+  g.scope === 'project' && g.mode === 'split'
+    ? summary.goalCredits.get(String(g.id)) || new Map()
+    : summary.credits;
+
+const earned = members.reduce(
+  (sum, m) => sum + (goalMemberCredits.get(String(m.id)) || 0),
+  0
+);
    const target=n(g.annual_target)*annualFactor;
    const memberRows=g.mode==='split'?'<div class="mt-2 space-y-1">'+members.map(m=>{
     const person=staff.get(String(m.id));
-    const t=target*n(m.percentage)/100,actual=summary.credits.get(String(m.id))||0;
+    const t = target * n(m.percentage) / 100;
+const actual = goalMemberCredits.get(String(m.id)) || 0;
     return '<div class="flex justify-between gap-2 text-[11px] border-t pt-1"><span>'+
       h(person?.name||'Staff')+' · '+n(m.percentage)+'%</span><span>'+money(actual)+' / '+money(t)+'</span></div>';
    }).join('')+'</div>':
