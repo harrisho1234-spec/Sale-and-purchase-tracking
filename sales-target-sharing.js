@@ -323,7 +323,21 @@ window.openSharedSalesGoal=function(id){
   '<label class="block text-xs"><input type="checkbox" id="targetGoalActive" '+(!g||g.active?'checked':'')+'> Active</label>'+
   '<p class="text-xs text-gray-600">Choose one or more people. For percentage split, selected member percentages must add up to 100%; for combined goals they are ignored. A person serving both teams is selected once.</p>'+
   '<div class="max-h-60 overflow-y-auto space-y-1">'+list+'</div>'+
-  '<div class="flex justify-end">'+button('Save Shared Target','saveSharedSalesGoal()','bg-[#211d18] text-white')+'</div></form>');
+  '<div class="flex flex-wrap justify-between gap-2">'+(g?button('Delete Shared Target','deleteSharedSalesGoal()','bg-red-50 text-red-700 border-red-300'):'<span></span>')+button('Save Shared Target','saveSharedSalesGoal()','bg-[#211d18] text-white')+'</div></form>');
+};
+window.deleteSharedSalesGoal=async function(){
+ const g=X.editorGoal;
+ if(!g || !manager())return;
+ const description=g.label+' ('+g.scope.replaceAll('_',' ')+', '+g.year+')';
+ if(!window.confirm('Delete shared target: '+description+'?\\nOnly this goal and its participants will be removed. Invoices and credited sales are preserved.'))return;
+ const r=await db.rpc('delete_sales_target_shared_goal',{
+   p_goal_id:g.id,p_year:g.year,p_expected_scope:g.scope
+ });
+ if(r.error)return msg(r.error.message||'Cannot delete shared target',true);
+ window.closeModal();
+ X.editorGoal=null;
+ await load(true);
+ msg('Shared target deleted; sales and staff records preserved.');
 };
 window.saveSharedSalesGoal=async function(){
  const id=X.editorGoal?.id||null;
@@ -336,7 +350,12 @@ window.saveSharedSalesGoal=async function(){
  if(!members.length||members.length>30)return msg('Select 1–30 participants.',true);
  if(mode==='split'&&Math.abs(members.reduce((sum,m)=>sum+m.percentage,0)-100)>0.0001)
     return msg('Selected percentages must total 100%.',true);
- const args={p_goal_id:id,p_year:X.year,p_label:document.getElementById('targetGoalName')?.value||'',
+ const name=String(document.getElementById('targetGoalName')?.value||'').trim();
+ const scope=document.getElementById('targetGoalScope')?.value;
+ const duplicate=(X.loaded?.goals||[]).find(g=>String(g.id)!==String(id||'') &&
+   String(g.label||'').trim().toLowerCase()===name.toLowerCase() && g.scope===scope);
+ if(duplicate)return msg('A shared target with this name and scope already exists. Edit that target instead.',true);
+ const args={p_goal_id:id,p_year:X.year,p_label:name,
  p_scope:document.getElementById('targetGoalScope')?.value,
  p_mode:mode,p_annual_target:n(document.getElementById('targetGoalAmount')?.value),
  p_members:members,p_active:!!document.getElementById('targetGoalActive')?.checked};
