@@ -38,6 +38,24 @@
         : openEditSalesOrder(o.id);
       box.appendChild(b);
 
+      // Sales credit is a reporting allocation, not an invoice financial edit.
+      // Only management may propose it, with server-side target permissions.
+      // SR-to-multiple-invoice cases are deliberately excluded: an order-wide
+      // split could otherwise incorrectly affect several distinct invoices.
+      if(['manager','admin','super_admin'].includes(role()) && flow(o)==='stock_sale' &&
+         !card.querySelector(`.sales-credit-share-btn[data-order-id="${o.id}"]`)){
+        const share=document.createElement('button');
+        share.type='button';
+        share.className='sales-credit-share-btn px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[10px] font-bold';
+        share.dataset.orderId=o.id;
+        share.textContent='Share Sales Credit';
+        share.title='Propose sales credit split for this invoice/order. Admin review is required.';
+        share.onclick=()=>typeof window.openTargetCreditProposalForOrder==='function'
+          ?window.openTargetCreditProposalForOrder(o.id)
+          :showToast('Sales credit sharing is unavailable. Refresh the application.','err');
+        box.appendChild(share);
+      }
+
       if(invoiceAdmin&&!card.querySelector(`.sales-delete-invoice-btn[data-order-id="${o.id}"]`)){
         const del=document.createElement('button');
         del.className='sales-delete-invoice-btn px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-red-700 text-[10px] font-bold';
