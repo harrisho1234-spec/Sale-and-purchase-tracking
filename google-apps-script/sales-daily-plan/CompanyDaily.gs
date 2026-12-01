@@ -10,7 +10,7 @@ const CD_CATS={
  Management:['Review','Coordination','Other']
 };
 const CD_HEADERS={
- tasks:['ID','Title','Department','Category','Description','Assignee ID','Assignee','Requester ID','Requester','Requester Department','Status','Request Status','Priority','Due Date','Progress','Result','Related Ref','Updated At','Created At','Created By','Dependency Party','Dependency Details','Reschedule Reason','Rescheduled To'],
+ tasks:['ID','Title','Department','Category','Description','Assignee ID','Assignee','Requester ID','Requester','Requester Department','Status','Request Status','Priority','Due Date','Progress','Result','Related Ref','Updated At','Created At','Created By','Dependency Party','Dependency Details','Reschedule Reason','Rescheduled To','Archived At','Archived By','Deleted At','Deleted By'],
  daily:['ID','Date','User ID','Department','AM Status','AM At','Task IDs JSON','PM Status','PM At','Results JSON','Review Status','Manager Comment','Reviewed By','Reviewed At','Late PM Allowed','Late Approved By','Late Approved At','Original Task IDs JSON','Plan Revisions JSON','Project AM Review Status','AM Reviewed By','AM Reviewed At','Project AM Edit Requests JSON','Project AM Manager Comment'],
  audit:['When','Actor ID','Action','Entity','Entity ID','Before JSON','After JSON']
 };
@@ -46,7 +46,7 @@ function cdRaw(v,n){const s=String(v==null?'':v).trim();if(s.length>n)throw Erro
 function cdPad(row,length){const out=row.slice(0,length);while(out.length<length)out.push('');return out}
 function cdDate(v){const d=String(v||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||new Date(d+'T00:00:00Z').toISOString().slice(0,10)!==d)throw Error('Invalid date');return d}
 function cdManager(a,d){return a.all_departments===true||(a.can_review===true&&a.department===d)}
-function cdTask(r){return{id:r[0],title:r[1],department:r[2],category:r[3],description:r[4],assigneeId:r[5],assignee:r[6],requestedBy:r[7],requester:r[8],requesterDepartment:r[9],status:r[10],requestStatus:r[11],priority:r[12],dueDate:r[13],progress:Number(r[14]||0),result:r[15],relatedRef:r[16],updatedAt:r[17],createdAt:r[18],dependencyParty:r[20]||'',dependencyDetails:r[21]||'',rescheduleReason:r[22]||'',rescheduledTo:r[23]||''}}
+function cdTask(r){return{id:r[0],title:r[1],department:r[2],category:r[3],description:r[4],assigneeId:r[5],assignee:r[6],requestedBy:r[7],requester:r[8],requesterDepartment:r[9],status:r[10],requestStatus:r[11],priority:r[12],dueDate:r[13],progress:Number(r[14]||0),result:r[15],relatedRef:r[16],updatedAt:r[17],createdAt:r[18],dependencyParty:r[20]||'',dependencyDetails:r[21]||'',rescheduleReason:r[22]||'',rescheduledTo:r[23]||'',archivedAt:r[24]||'',deletedAt:r[26]||''}}
 function cdDaily(r){let ids=[],results=[],originalTaskIds=[],planRevisions=[];
  try{ids=JSON.parse(r[6]||'[]')}catch(_){}
  try{results=JSON.parse(r[9]||'[]')}catch(_){}
@@ -58,7 +58,7 @@ function cdAudit(ss,a,action,type,id,before,after){cdTab(ss,'audit').appendRow([
 function cdList(ss,a){
  const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r)).filter(t=>cdManager(a,t.department)||String(t.requestedBy)===String(a.user_id)||(String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'));
  const daily=cdRows(cdTab(ss,'daily')).filter(x=>String(x.r[2])===String(a.user_id)||cdManager(a,x.r[3])).map(x=>cdDaily(x.r));
- return{tasks,daily,staff:a.staff||[],categories:CD_CATS,actor:{id:a.user_id,name:a.name,department:a.department,role:a.role,canReview:a.can_review,allDepartments:a.all_departments}};
+ return{lifecycleVersion:1,tasks,daily,staff:a.staff||[],categories:CD_CATS,actor:{id:a.user_id,name:a.name,department:a.department,role:a.role,canReview:a.can_review,allDepartments:a.all_departments}};
 }
 function cdProjectTaskHistory(ss,a,p){
  const id=cdRaw(p.id,80);
@@ -87,7 +87,7 @@ function cdProjectTaskHistory(ss,a,p){
   try{before=JSON.parse(r[5]||'{}')}catch(_){}
   try{after=JSON.parse(r[6]||'{}')}catch(_){}
   const changes={};
-  ['title','status','progress','priority','dueDate','result','relatedRef','dependencyParty','dependencyDetails','rescheduleReason','rescheduledTo'].forEach(field=>{
+  ['title','status','progress','priority','dueDate','result','relatedRef','dependencyParty','dependencyDetails','rescheduleReason','rescheduledTo','archivedAt','deletedAt'].forEach(field=>{
    const prev=before[field]??'',next=after[field]??'';
    if(String(prev)!==String(next))changes[field]={from:prev,to:next};
   });
@@ -104,6 +104,7 @@ function cdSaveTask(ss,a,p){return cdWithLock(function(){
  const due=p.dueDate?cdDate(p.dueDate):'';
  if(found){
   const old=cdTask(found.r);
+  if(old.archivedAt||old.deletedAt)throw Error('Restore archived tasks before editing; deleted tasks cannot be edited');
   if(!cdManager(a,old.department)&&(String(old.assigneeId)!==String(a.user_id)||old.requestStatus!=='Approved'))throw Error('Only an approved assignee or department manager can update task');
   const row=found.r.slice();
   const projectOwner=old.department==='Project' && String(old.assigneeId)===String(a.user_id) && old.requestStatus==='Approved';
@@ -127,6 +128,7 @@ function cdSaveTask(ss,a,p){return cdWithLock(function(){
  }
  const staff=(a.staff||[]).find(x=>String(x.id)===String(p.assigneeId||a.user_id));
  if(!staff||!CD_CATS[staff.department])throw Error('Assign to an active authorized employee');
+ if(p.allowDuplicate!==true&&cdRows(sh).some(x=>!x.r[26]&&String(x.r[5])===String(staff.id)&&cdTitleKey(x.r[1])===cdTitleKey(title)))return {duplicateWarning:'A task with this title already exists for this employee, including archived tasks. Create another?'};
  const approval=String(staff.id)===String(a.user_id)||cdManager(a,staff.department)?'Approved':'Pending Approval';
  const stamp=new Date().toISOString(),key=Utilities.getUuid();
  const row=[key,title,staff.department,CD_CATS[staff.department].includes(p.category)?p.category:'Other',description,staff.id,cdText(staff.name,120),a.user_id,cdText(a.name,120),a.department,'Not Started',approval,priority,due,0,'',ref,stamp,stamp,a.user_id];
@@ -139,20 +141,31 @@ function cdSaveTask(ss,a,p){return cdWithLock(function(){
 })}
 // Admin-only task removal from active work. Preserve the row and audit trail,
 // because submitted Morning Plans refer to immutable task IDs.
-function cdDeleteTask(ss,a,p){return cdWithLock(function(){
- if(!['admin','super_admin'].includes(String(a.role||''))||a.all_departments!==true)
-  throw Error('Only Admin or Super Admin can delete company tasks');
- const id=cdRaw(p.id,80),confirmation=cdRaw(p.confirm,20);
- if(!id||confirmation!=='DELETE')throw Error('Type DELETE to confirm');
- const sh=cdTab(ss,'tasks'),found=cdRows(sh).find(x=>x.r[0]===id);
- if(!found)throw Error('Task not found');
- const before=cdTask(found.r);
- if(before.status==='Cancelled')throw Error('Task is already removed from active work');
- const row=cdPad(found.r,CD_HEADERS.tasks.length);
- row[10]='Cancelled';row[17]=new Date().toISOString();
- sh.getRange(found.n,1,1,CD_HEADERS.tasks.length).setValues([row]);
- cdAudit(ss,a,'ADMIN_REMOVE_TASK','task',id,before,cdTask(row));
- return {id,deleted:true,archived:true,note:'Removed from active work; submitted plans and audit preserved'};
+function cdDeleteTask(ss,a,p){return cdLifecycle(ss,a,{...p,ids:[p.id],operation:'delete'})}
+function cdLifecycle(ss,a,p){return cdWithLock(function(){
+ const op=String(p.operation||'');
+ if(!['archive','restore','delete'].includes(op))throw Error('Invalid task action');
+ if(op==='delete'&&(!['admin','super_admin'].includes(a.role)||a.all_departments!==true||p.confirm!=='DELETE'))throw Error('Only Admin or Super Admin can delete company tasks with DELETE confirmation');
+ const ids=Array.isArray(p.ids)?[...new Set(p.ids.map(String))]:[];
+ if(!ids.length||ids.length>100)throw Error('Select 1–100 tasks');
+ const sh=cdTab(ss,'tasks'),rows=cdRows(sh);
+ const selected=ids.map(id=>{
+  const found=rows.find(x=>String(x.r[0])===id);
+  if(!found||found.r[26])throw Error('Task unavailable; refresh the list');
+  const t=cdTask(found.r);
+  if(!cdManager(a,t.department)&&!(String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'))throw Error('Task access denied');
+  return found;
+ });
+ selected.forEach(found=>{
+  const before=cdTask(found.r),row=cdPad(found.r,CD_HEADERS.tasks.length);
+  if(op==='archive'&&before.archivedAt||op==='restore'&&!before.archivedAt)return;
+  row[17]=new Date().toISOString();
+  if(op==='delete'){row[26]=row[17];row[27]=a.user_id}
+  else{row[24]=op==='archive'?row[17]:'';row[25]=op==='archive'?a.user_id:''}
+  cdAudit(ss,a,op.toUpperCase()+'_TASK','task',row[0],before,cdTask(row));
+  sh.getRange(found.n,1,1,CD_HEADERS.tasks.length).setValues([row]);
+ });
+ return {updated:ids.length};
 })}
 function cdDecide(ss,a,p){return cdWithLock(function(){
  const sh=cdTab(ss,'tasks'),f=cdRows(sh).find(x=>x.r[0]===String(p.id||''));
@@ -167,7 +180,7 @@ function cdSubmitAM(ss,a,p){return cdWithLock(function(){
  const date=cdDate(p.date),ids=Array.isArray(p.taskIds)?[...new Set(p.taskIds.map(String))]:[];
  if(!ids.length||ids.length>25)throw Error('Choose 1–25 tasks');
  const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r));
- if(ids.some(id=>!tasks.some(t=>t.id===id&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&t.status!=='Cancelled')))throw Error('Selected tasks must be approved and assigned to you');
+ if(ids.some(id=>!tasks.some(t=>t.id===id&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&!t.archivedAt&&!t.deletedAt&&t.status!=='Cancelled')))throw Error('Selected tasks must be approved and assigned to you');
  const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[1]===date&&String(x.r[2])===String(a.user_id));
  if(found&&found.r[4]==='Submitted')throw Error('Morning Plan already submitted');
  const row=found?found.r.slice():[Utilities.getUuid(),date,a.user_id,a.department,'','','','Not Started','','[]','Not Reviewed','','','','FALSE','',''];
@@ -195,7 +208,7 @@ function cdAmendProjectPlan(ss,a,p){return cdWithLock(function(){
  const reason=cdText(p.reason,350);
  if(!reason)throw Error('Reason for additional work is required');
  const all=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r));
- if(newIds.some(id=>!all.some(t=>t.id===id&&t.department==='Project'&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&t.status!=='Cancelled')))throw Error('Only approved Project tasks assigned to you may be added');
+ if(newIds.some(id=>!all.some(t=>t.id===id&&t.department==='Project'&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&!t.archivedAt&&!t.deletedAt&&t.status!=='Cancelled')))throw Error('Only approved Project tasks assigned to you may be added');
  const row=found.r.slice(),history=before.planRevisions;
  if(history.length>=100)throw Error('Plan revision limit reached; contact Admin');
  history.push({at:new Date().toISOString(),actor:a.user_id,action:'ADDED_TASKS',taskIds:newIds,reason});
@@ -317,7 +330,7 @@ function cdProjectSaveAmEdit(ss,a,p){return cdWithLock(function(){
  const ids=Array.isArray(p.taskIds)?[...new Set(p.taskIds.map(String))]:[];
  if(!ids.length||ids.length>40)throw Error('Choose 1–40 tasks');
  const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r));
- if(ids.some(id=>!tasks.some(t=>t.id===id&&t.department==='Project'&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&t.status!=='Cancelled')))throw Error('Only approved tasks assigned to you may be used');
+ if(ids.some(id=>!before.taskIds.includes(id)&&!tasks.some(t=>t.id===id&&t.department==='Project'&&String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'&&!t.archivedAt&&!t.deletedAt&&t.status!=='Cancelled')))throw Error('Only approved tasks assigned to you may be used');
  const row=cdPad(found.r,CD_HEADERS.daily.length);
  const history=before.planRevisions;if(history.length>=100)throw Error('Revision history full');
  history.push({at:new Date().toISOString(),actor:a.user_id,action:'MANAGER_APPROVED_AM_EDIT',beforeTaskIds:before.taskIds,taskIds:ids,requestId:auth.id,reason:auth.reason});
@@ -329,6 +342,7 @@ function cdProjectSaveAmEdit(ss,a,p){return cdWithLock(function(){
 function companyDispatch(ss,a,action,p){
  if(action==='company_list')return cdList(ss,a);
  if(action==='company_save_task')return cdSaveTask(ss,a,p);
+ if(action==='company_task_lifecycle')return cdLifecycle(ss,a,p);
  if(action==='company_delete_task')return cdDeleteTask(ss,a,p);
  if(action==='company_project_task_history')return cdProjectTaskHistory(ss,a,p);
  if(action==='company_decide_request')return cdDecide(ss,a,p);
@@ -343,3 +357,5 @@ function companyDispatch(ss,a,action,p){
  if(action==='company_allow_late_pm')return cdAllowLatePM(ss,a,p);
  throw Error('Unknown company action');
 }
+
+function cdTitleKey(value){return String(value||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')}

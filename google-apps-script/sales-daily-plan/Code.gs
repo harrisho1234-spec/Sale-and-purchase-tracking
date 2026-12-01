@@ -26,7 +26,7 @@ function doPost(e){
   const action=String(req.action||'');
   const payload=req.payload||{};
   if(action.startsWith('company_')){
-   if(!['company_list','company_save_task','company_decide_request','company_submit_am','company_submit_pm','company_review'].includes(action))throw Error('Unknown company action');
+   if(!["company_task_lifecycle","company_list","company_save_task","company_delete_task","company_decide_request","company_submit_am","company_submit_pm","company_review","company_allow_late_pm","company_amend_project_plan","company_project_am_review","company_project_request_am_edit","company_project_decide_am_edit","company_project_save_am_edit","company_project_task_history"].includes(action))throw Error('Unknown company action');
    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw Error('Invalid payload');
    const actor=companyAuthenticate(req.token);
    const ss=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
@@ -35,7 +35,7 @@ function doPost(e){
   const actor=authenticate(req.token);
   actor._verifiedToken=String(req.token);
   if(typeof payload!=='object'||Array.isArray(payload))throw Error('Invalid payload');
-  if(!['ping','read','save_am','submit_am','append_todo_am','save_pm','submit_pm','review','allow_late_pm','carry_forward','weekly','request_edit','decide_edit','acknowledge_am_revision','delete_report','todo_list','todo_save','todo_delete','todo_history'].includes(action))throw Error('Unknown action');
+  if(!['ping','read','save_am','submit_am','append_todo_am','save_pm','submit_pm','review','allow_late_pm','carry_forward','weekly','request_edit','decide_edit','acknowledge_am_revision','delete_report','todo_lifecycle','todo_list','todo_save','todo_delete','todo_history'].includes(action))throw Error('Unknown action');
   const ss=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
   const res=dispatch(ss,actor,action,payload);
   return respond({ok:true,data:res});
@@ -65,7 +65,8 @@ function authenticate(token){
 function dispatch(ss,actor,action,p){
  if(action==='ping')return{connected:true,sheet:ss.getName(),role:actor.role,policyVersion:'next-day-10am-20261104'};
  if(action==='append_todo_am')return appendTodoAm(ss,actor,p);
- if(action==='todo_list')return todoList(ss,actor);
+ if(action==='todo_lifecycle')return todoLifecycle(ss,actor,p);
+ if(action==='todo_list')return todoList(ss,actor,p);
  if(action==='todo_history')return todoHistory(ss,actor,p);
  if(action==='todo_save')return todoSave(ss,actor,p);
  if(action==='todo_delete')return todoDelete(ss,actor,p);
@@ -204,7 +205,7 @@ function appendTodoAm(ss,a,p){
  const found=reportFor(reportSheet,date,a.user_id);
  if(!found.row||found.row[5]!=='Submitted')throw Error('Submit your Morning Plan before adding a To-Do amendment');
  const task=data(todoSheet(ss)).find(r=>String(r[0])===id&&String(r[3])===String(a.user_id));
- if(!task)throw Error('This To-Do task is not available to your Sales account');
+ if(!task||task[15]||task[17])throw Error('This To-Do task is not available to your Sales account');
  const reportId=found.row[0],existing=taskRows(taskSheet,reportId);
  if(existing.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,existing.map(x=>taskOutput(x.row)))};
  if(existing.length>=20)throw Error('Maximum 20 Morning Plan tasks');
@@ -212,6 +213,8 @@ function appendTodoAm(ss,a,p){
  const row=buildTask(plan,date,a.user_id,reportId,existing.length+1,null);
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
+  const available=data(todoSheet(ss)).find(r=>String(r[0])===id&&String(r[3])===String(a.user_id));
+  if(!available||available[15]||available[17])throw Error('Task no longer available');
   // Recheck under lock to avoid concurrent duplicate amendments.
   const latest=taskRows(taskSheet,reportId);
   if(latest.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,latest.map(x=>taskOutput(x.row)))};
@@ -244,10 +247,10 @@ function saveAm(ss,a,p,submit){
  // Validate both references independently without exposing another salesperson's records.
  const dayRows=data(tasks);
  const todoIds=[...new Set(p.tasks.map(t=>String(t.todoTaskId||'').trim()).filter(Boolean))];
- const ownedTodos=todoIds.length?new Set(data(todoSheet(ss)).filter(r=>String(r[3])===String(a.user_id)).map(r=>String(r[0]))):new Set();
+ const ownedTodos=todoIds.length?new Set(data(todoSheet(ss)).filter(r=>!r[15]&&!r[17]&&String(r[3])===String(a.user_id)).map(r=>String(r[0]))):new Set();
  p.tasks.forEach((t,i)=>{
   const todoId=String(t.todoTaskId||'').trim(),dailyId=String(t.sourceTaskId||'').trim();
-  if(todoId&&!ownedTodos.has(todoId))
+  if(todoId&&!ownedTodos.has(todoId)&&!oldTasks.some(x=>String(x.row[0])===String(t.id)&&String(x.row[17])===todoId))
    throw Error('Task '+(i+1)+' ("'+saveText(t.plan,70)+'"): its linked To-Do task is unavailable or belongs to another account. Remove and re-add this task manually, or import your own To-Do task again.');
   if(dailyId&&!dayRows.some(r=>String(r[0])===dailyId&&String(r[3])===String(a.user_id)&&String(r[2])<date))
    throw Error('Task '+(i+1)+' ("'+saveText(t.plan,70)+'"): its previous Daily Plan reference cannot be verified. Please preview and carry forward the task again.');
@@ -492,7 +495,8 @@ function carryForward(ss,a,p){
  const found=reportFor(tab(ss,'reports'),from,a.user_id);
  if(!found.row)return{suggestions:[]};
  const tasks=taskRows(tab(ss,'tasks'),found.row[0]);
- return{suggestions:tasks.filter(t=>!['Completed','Cancelled'].includes(t.row[11])).map(t=>({
+ const hidden=new Set(data(todoSheet(ss)).filter(r=>r[15]||r[17]).map(r=>String(r[0])));
+ return{suggestions:tasks.filter(t=>!hidden.has(String(t.row[17]||''))&&!['Completed','Cancelled'].includes(t.row[11])).map(t=>({
   category:t.row[5],plan:t.row[6],customerId:t.row[7],customerName:t.row[8],
   priority:t.row[9],plannedFollowup:t.row[13]||t.row[10],
   sourceTaskId:t.row[0]
@@ -517,15 +521,19 @@ function weekly(ss,a,p){
 function todoSheet(ss){
  let sh=ss.getSheetByName('Sales To-Do');
  if(!sh){sh=ss.insertSheet('Sales To-Do');sh.appendRow(['ID','Title','Description','Assignee ID','Assignee Name','Start Date','Due Date','Priority','Status','Progress','Remarks','Completed At','Created By','Created At','Updated At'])}
+ if(typeof sh.getLastColumn==='function'&&sh.getLastColumn()<19){
+  if(sh.getMaxColumns()<19)sh.insertColumnsAfter(sh.getMaxColumns(),19-sh.getMaxColumns());
+  sh.getRange(1,16,1,4).setValues([['Archived At','Archived By','Deleted At','Deleted By']]);
+ }
  return sh;
 }
-function todoList(ss,a){
+function todoList(ss,a,p={}){
  if(!a.can_write&&!a.can_review)throw Error('Sales task access denied');
  const people=(a.sales_people||[]).map(x=>({id:String(x.user_id),name:String(x.name||x.display_name||x.user_id)}));
- const items=data(todoSheet(ss)).filter(r=>r[0]&&(a.can_review?fetchTeam(a).has(String(r[3])):String(r[3])===String(a.user_id))).map(r=>({
- id:r[0],title:r[1],description:r[2],assigneeId:r[3],assignee:r[4],startDate:r[5],dueDate:r[6],priority:r[7],status:r[8],progress:Number(r[9]||0),remarks:r[10],completedAt:r[11],createdBy:r[12],createdAt:r[13],updatedAt:r[14]
+ const items=data(todoSheet(ss)).filter(r=>r[0]&&!r[17]&&(p.includeArchived===true||!r[15])&&(a.can_review?fetchTeam(a).has(String(r[3])):String(r[3])===String(a.user_id))).map(r=>({
+ id:r[0],title:r[1],description:r[2],assigneeId:r[3],assignee:r[4],startDate:r[5],dueDate:r[6],priority:r[7],status:r[8],progress:Number(r[9]||0),remarks:r[10],completedAt:r[11],createdBy:r[12],createdAt:r[13],updatedAt:r[14],archivedAt:r[15]||'',deletedAt:r[17]||''
  }));
- return{items,people:a.can_review?people:[],today:today(),todoAuditVersion:'field-revisions-20261107'};
+ return{lifecycleVersion:1,canDelete:!!a.can_review&&['manager','admin','super_admin'].includes(a.role),items,people:a.can_review?people:[],today:today(),todoAuditVersion:'field-revisions-20261107'};
 }
 // Columns 1–9 preserve existing history; appended columns describe future revisions.
 function todoHistorySheet(ss){
@@ -672,11 +680,13 @@ function todoSave(ss,a,p){
  const manager=!!a.can_review&&['manager','admin','super_admin'].includes(a.role);
  if(existing&&String(existing[3])!==String(a.user_id)&&!manager)throw Error('You may update only your own tasks');
  if(existing&&manager&&!fetchTeam(a).has(String(existing[3])))throw Error('Task outside your authorized team');
+ if(existing&&(existing[15]||existing[17]))throw Error('Restore archived tasks before editing; deleted tasks cannot be edited');
  if(existing&&p.expectedUpdatedAt!==undefined&&String(p.expectedUpdatedAt)!==String(existing[14]||''))throw Error('This task changed since you opened it. Refresh before saving.');
  if(!existing&&!manager&&a.role!=='sales')throw Error('Only Sales or management can create tasks');
  const title=saveText(p.title||existing?.[1],200);if(!title)throw Error('Task title is required');
  const assigneeId=manager?val(p.assigneeId||existing?.[3],80):a.user_id;
  if(manager&&!fetchTeam(a).has(String(assigneeId)))throw Error('Choose an authorized Sales employee');
+ if(!existing&&p.allowDuplicate!==true&&rows.some(r=>r[0]&&!r[17]&&String(r[3])===String(assigneeId)&&taskTitleKey(r[1])===taskTitleKey(title)))return {duplicateWarning:'A task with this title already exists for this employee, including archived tasks. Create another?'};
  const status=val(p.status||existing?.[8]||'Pending',30);
  if(!['Pending','In Progress','Completed','Cancelled'].includes(status))throw Error('Invalid status');
  const progress=integer(p.progress===undefined?(existing?.[9]||0):p.progress,0,100);
@@ -705,17 +715,36 @@ function todoSave(ss,a,p){
  }finally{SpreadsheetApp.flush();lock.releaseLock()}
 }
 
-function todoDelete(ss,a,p){
- if(!a.can_review||!['manager','admin','super_admin'].includes(a.role))throw Error('Management permission required to delete tasks');
- const id=val(p.id,80);if(!id)throw Error('Task ID required');
+function taskTitleKey(value){return String(value||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')}
+function todoDelete(ss,a,p){return todoLifecycle(ss,a,{...p,ids:[p.id],operation:'delete'})}
+function todoLifecycle(ss,a,p){
+ if(!a.can_write&&!a.can_review)throw Error('Sales task access denied');
+ const op=String(p.operation||'');
+ if(!['archive','restore','delete'].includes(op))throw Error('Invalid task action');
+ const manager=!!a.can_review&&['manager','admin','super_admin'].includes(a.role);
+ if(op==='delete'&&(!manager||p.confirm!=='DELETE'))throw Error('Management permission and DELETE confirmation required');
+ const ids=Array.isArray(p.ids)?[...new Set(p.ids.map(String))]:[];
+ if(!ids.length||ids.length>100)throw Error('Select 1–100 tasks');
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
-  const sh=todoSheet(ss),rows=data(sh),ix=rows.findIndex(r=>String(r[0])===id);
-  if(ix<0)throw Error('Task not found');
-  const original=rows[ix];
-  if(!fetchTeam(a).has(String(original[3])))throw Error('Not authorized to delete this salesperson task');
-  audit(ss,a,id,'TODO_DELETED',{task:original},{deletedBy:a.user_id,deletedAt:now()});
-  sh.deleteRow(ix+2);
-  return{deleted:true,id};
+  const sh=todoSheet(ss),rows=data(sh);
+  const selected=ids.map(id=>{
+   const ix=rows.findIndex(r=>String(r[0])===id),r=rows[ix];
+   if(!r||r[17])throw Error('Task unavailable; refresh the list');
+   if(manager?!fetchTeam(a).has(String(r[3])):String(r[3])!==String(a.user_id))throw Error('Task outside your authorized team');
+   return {ix,r};
+  });
+  selected.forEach(({ix,r})=>{
+   if(op==='archive'&&r[15]||op==='restore'&&!r[15])return;
+   const row=r.slice();while(row.length<19)row.push('');
+   row[14]=now();
+   if(op==='delete'){row[17]=now();row[18]=a.user_id}
+   else{row[15]=op==='archive'?now():'';row[16]=op==='archive'?a.user_id:''}
+   audit(ss,a,row[0],'TODO_'+op.toUpperCase(),{task:r},{task:row});
+   sh.getRange(ix+2,1,1,19).setValues([row]);
+   todoHistorySheet(ss).appendRow([row[0],now(),a.user_id,saveText(a.display_name,200),row[8],row[9],row[10],r[8],r[9],'v2',JSON.stringify([{field:'availability',before:r[15]?'Archived':'Active',after:op==='delete'?'Deleted':op==='archive'?'Archived':'Active'}]),op,JSON.stringify(todoSnapshot(r)),JSON.stringify(todoSnapshot(row))]);
+   const cache=todoHistoryCache();if(cache)cache.remove('todo-history-audit-v1:'+row[0]);
+  });
+  return {updated:ids.length};
  }finally{SpreadsheetApp.flush();lock.releaseLock()}
 }

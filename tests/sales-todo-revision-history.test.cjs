@@ -18,6 +18,7 @@ function backend(){
 function makeSheet(header,rows=[]){
  const sheet={
   rows:[header,...rows.map(r=>r.slice())],
+  getMaxColumns(){return 26},
   getLastColumn(){return this.rows[0].length},
   getDataRange(){return{getDisplayValues:()=>this.rows.map(r=>r.map(x=>x==null?'':String(x)))}},
   getRange(row,col,nRows,nCols){return{setValues:values=>{

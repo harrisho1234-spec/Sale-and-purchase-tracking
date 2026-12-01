@@ -240,7 +240,7 @@ function daily(selectedDate){
  return '<section class="rounded-xl border bg-white p-4 space-y-3">'+
  '<div class="flex flex-wrap justify-between items-center gap-3"><div><h3 class="font-bold">Sales operations and Marketing planning</h3>'+
  '<p class="text-xs text-slate-500">Sales staff activity separate from unassigned Marketing planning · no duplicate submissions</p></div>'+
- '<div class="flex flex-wrap gap-2">'+(canSales()?sourceButton('sales-todo','Sales To-Do')+sourceButton('sales-daily','Sales Daily'):'')+(canMarketing()?sourceButton('marketing','Marketing Workspace'):'')+'</div></div>'+
+ '<div class="flex flex-wrap gap-2">'+(canSales()?(window.dailyTaskManagerButton?.('sales')||'')+sourceButton('sales-todo','Sales To-Do')+sourceButton('sales-daily','Sales Daily'):'')+(canMarketing()?sourceButton('marketing','Marketing Workspace'):'')+'</div></div>'+
  warning('salesTodos')+warning('salesReports')+warning('marketing')+
  scopeButtons()+overview()+controls()+compactTable()+dailySubmissions(selectedDate)+'</section>';
 }
@@ -257,7 +257,7 @@ window.companyLegacyDeleteSalesTodo=async id=>{
  if(!confirm('Delete Sales To-Do?\n\n'+(task.title||'Untitled')+'\n\nThe original To-Do will be removed; audit retained. Submitted Daily Plans are not deleted.'))return;
  if(prompt('Type DELETE to confirm Sales To-Do removal:')!=='DELETE')return;
  try{
-  await query('sales-daily-google-proxy','todo_delete',{id});
+  await query('sales-daily-google-proxy','todo_delete',{id,confirm:'DELETE'});
   await load();
   window.companyDailyLegacyRender?.();
   alert('Sales To-Do deleted. Audit retained.');
