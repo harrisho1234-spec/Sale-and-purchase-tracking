@@ -180,7 +180,8 @@ const earned = members.reduce(
   (sum, m) => sum + (goalMemberCredits.get(String(m.id)) || 0),
   0
 );
-   const target=n(g.annual_target)*annualFactor;
+   const annualTarget=n(g.annual_target);
+   const target=annualTarget*annualFactor;
    const memberRows=g.mode==='split'?'<div class="mt-2 space-y-1">'+members.map(m=>{
     const person=staff.get(String(m.id));
     const t = target * n(m.percentage) / 100;
@@ -193,21 +194,32 @@ const actual = goalMemberCredits.get(String(m.id)) || 0;
       '<div class="flex flex-wrap justify-between items-start gap-2"><div><b class="text-sm">'+h(g.label)+'</b>'+
       '<p class="text-[10px] text-gray-500">'+h(g.scope.replaceAll('_',' '))+' · '+(g.mode==='pooled'?'Combined goal':'Percentage split')+(g.active?'':' · Inactive')+'</p></div>'+
       button('Edit','openSharedSalesGoal('+JSON.stringify(g.id)+')')+'</div>'+
-      '<div class="flex justify-between mt-2 gap-2 text-sm"><span>'+money(earned)+' credited</span><b>'+money(target)+' target</b></div>'+
+      '<div class="flex justify-between mt-2 gap-2 text-sm"><span>'+money(earned)+' period credit</span><b>'+money(target)+' period goal</b></div>'+ 
+      '<p class="text-[11px] text-gray-500 mt-1">Annual shared goal: '+money(annualTarget)+' · Reporting subgoal, not added to personal or company targets</p>'+
       '<div class="bg-gray-100 h-2 rounded-full overflow-hidden mt-2"><div class="bg-[#b58a36] h-full" style="width:'+Math.max(0,Math.min(100,target>0?earned/target*100:0))+'%"></div></div>'+
       '<p class="text-xs text-gray-600 mt-1">'+(target>0?(earned/target*100).toFixed(1)+'%':'—')+' achieved</p>'+memberRows+'</section>';
  }).join('');
  const planned=new Map((X.plan?.reps||[]).map(r=>[String(r.id),n(r.annual_target)]));
- const staffRows=eligible().filter(p=>planned.has(String(p.id))||summary.credits.has(String(p.id)))
+ const projectSubgoals=new Map();
+ for(const goal of goals){
+   if(!goal.active || goal.scope!=='project' || goal.mode!=='split')continue;
+   for(const member of goal.members||[]){
+     const id=String(member.id);
+     projectSubgoals.set(id,(projectSubgoals.get(id)||0)+n(goal.annual_target)*n(member.percentage)/100);
+   }
+ }
+ const staffRows=eligible().filter(p=>planned.has(String(p.id))||summary.credits.has(String(p.id))||projectSubgoals.has(String(p.id)))
   .sort((a,b)=>(summary.credits.get(String(b.id))||0)-(summary.credits.get(String(a.id))||0))
   .map(p=>'<tr class="border-t"><td class="p-2">'+h(p.name)+'<div class="text-[10px] text-gray-500">'+
     (p.showroom?'Showroom ':'')+(p.project?'Project':'')+(p.source==='target_only'?' · No login':'')+'</div></td>'+
-    '<td class="p-2 text-right">'+(planned.has(String(p.id))?money(planned.get(String(p.id))*annualFactor):'—')+'</td>'+
+    '<td class="p-2 text-right">'+money(planned.get(String(p.id))||0)+'</td>'+
+    '<td class="p-2 text-right">'+money((planned.get(String(p.id))||0)*annualFactor)+'</td>'+
+    '<td class="p-2 text-right">'+(projectSubgoals.has(String(p.id))?money(projectSubgoals.get(String(p.id))):'—')+'</td>'+
     '<td class="p-2 text-right font-semibold">'+money(summary.credits.get(String(p.id))||0)+'</td></tr>').join('');
  const pending=data.requests||[];
  el.innerHTML='<section class="card rounded-2xl p-4 mb-4 space-y-4" id="sharedTargetWorkspace">'+
   '<div class="flex flex-wrap justify-between items-start gap-3"><div><h3 class="font-bold text-lg">Shared Targets & Sales Credit · '+h(X.year)+'</h3>'+
-  '<p class="text-xs text-gray-600 mt-1">One staff identity can belong to Showroom and Project. Shared goals are reporting subgoals — not extra company revenue or extra company targets.</p>'+
+  '<p class="text-xs text-gray-600 mt-1">Individual quotas and Project shared goals are different views of the SAME company target. Never add them together. Project sales credit is split by the active Project rule; showroom sales stay with their seller unless an approved order override applies.</p>'+
   '</div><div class="flex flex-wrap gap-2">'+button('Staff & Departments','openSharedTargetPeople()')+
   button('+ Shared Target','openSharedSalesGoal(null)')+
   button('Share a Sale','openTargetCreditProposal()')+'</div></div>'+
@@ -218,8 +230,9 @@ const actual = goalMemberCredits.get(String(m.id)) || 0;
   '<p class="text-[11px] text-gray-500">Using the selected months or quarters, across the authorized report data. Staff attribution is based on the existing Actual Sales events (including returns), not a new invoice calculation. Shared target results are not added together for the company total.</p>'+
   '<div><div class="flex items-center justify-between"><h4 class="font-semibold text-sm">Shared Goals</h4><span class="text-xs text-gray-500">'+goals.length+' active</span></div>'+
   '<div class="grid md:grid-cols-2 gap-2 mt-2">'+(goalCards||'<p class="text-xs text-gray-500">No shared goals set for this year.</p>')+'</div></div>'+
-  '<div><h4 class="font-semibold text-sm mb-2">Individual credited achievement</h4>'+
-  '<div class="overflow-auto max-h-64"><table class="w-full text-xs"><thead><tr class="bg-gray-50"><th class="text-left p-2">Staff</th><th class="text-right p-2">Existing personal target</th><th class="text-right p-2">Credited actual</th></tr></thead><tbody>'+
+  '<div><h4 class="font-semibold text-sm mb-1">Personal quota vs Project shared subgoal</h4>'+
+  '<p class="text-[11px] text-gray-500 mb-2">Annual personal quota is the salesperson’s allocation from the company 100%. Project shared subgoal is a separate breakdown (not another target). A staff member with 0 personal quota can still receive Project credit and have a shared subgoal. Period goals use the selected months/quarters.</p>'+
+  '<div class="overflow-auto max-h-64"><table class="w-full text-xs"><thead><tr class="bg-gray-50"><th class="text-left p-2">Staff</th><th class="text-right p-2">Annual personal quota</th><th class="text-right p-2">Period personal goal</th><th class="text-right p-2">Annual Project subgoal (not additive)</th><th class="text-right p-2">Period credited actual</th></tr></thead><tbody>'+
   (staffRows||'<tr><td colspan="3" class="p-3 text-gray-500">No individual target or credited sale.</td></tr>')+'</tbody></table></div></div>'+
   (pending.length?'<div><h4 class="font-semibold text-sm mb-2">Pending Sales Credit Approvals · '+pending.length+'</h4><div class="space-y-2">'+pending.map(r=>{
     const peopleLabel=(r.proposed||[]).map(a=>(staff.get(String(a.id))?.name||'Staff')+' '+n(a.percentage)+'%').join(' + ');
