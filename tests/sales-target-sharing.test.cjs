@@ -113,3 +113,18 @@ test('dashboard separates annual personal quota and non-additive Project subgoal
  assert.match(source,/projectSubgoals\.has\(String\(p\.id\)\)/);
  assert.match(source,/Annual shared goal:/);
 });
+
+test('upper rep actual uses the same approved and project credit totals as the shared workspace',async()=>{
+ const {c,S,workspace}=scenario();
+ c.db.rpc=async name=>({data:name==='get_sales_target_sharing_workspace'?workspace:{months:Array(12).fill(100/12)}});
+ c.renderSalesTargetsPanel(S);
+ assert.equal(c.getSharedSalesTargetCredits(S).ready,false,'cannot show stale raw totals while loading');
+ await new Promise(resolve=>setImmediate(resolve));
+ const current=c.getSharedSalesTargetCredits(S);
+ assert.equal(current.ready,true);
+ assert.equal(current.credits.get('staff-a'),15000);
+ assert.equal(current.credits.get('staff-b'),9000);
+ const originalSum=S.rows.filter(r=>r.sales_rep_id==='staff-b').reduce((total,r)=>total+Number(r.actual_sales||0),0);
+ assert.equal(originalSum,9000,'other-category row is excluded in credited totals');
+ assert.match(fs.readFileSync(path.join(__dirname,'..','sales-targets.js'),'utf8'),/sharing\.credits\.get\(String\(rep\.id\)\)/);
+});
