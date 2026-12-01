@@ -152,8 +152,6 @@ function earnedCredit() {
   };
 }
 
- return {credits,companyActual,attributed};
-}
 function panel(){
  const root=document.getElementById('salesTargetsPanel');
  if(!root)return null;
