@@ -91,3 +91,16 @@ test('migration enforces private RLS, exact splits, audit, and admin approval',(
  assert.doesNotMatch(sql,/update public\.sales_orders/i);
  assert.doesNotMatch(sql,/update public\.sales_payments/i);
 });
+test('shared-goal deletion requires confirmation, exact ID and permission-checked database RPC',()=>{
+ const migration=fs.readFileSync(path.join(__dirname,'..','supabase/migrations/20261201_delete_shared_sales_target.sql'),'utf8');
+ assert.match(source,/window\.deleteSharedSalesGoal=async function/);
+ assert.match(source,/window\.confirm\(/);
+ assert.match(source,/p_goal_id:g\.id,p_year:g\.year,p_expected_scope:g\.scope/);
+ assert.match(source,/A shared target with this name and scope already exists/);
+ assert.match(migration,/public\.can_access_sales_targets\('targets\.manage'\)/);
+ assert.match(migration,/id=p_goal_id and year=p_year and scope=p_expected_scope/);
+ assert.match(migration,/insert into public\.sales_target_shared_goal_deletion_audit/);
+ assert.match(migration,/delete from public\.sales_target_shared_goals where id=v_goal\.id/);
+ assert.doesNotMatch(migration,/(delete|update)\s+from\s+public\.sales_orders/i);
+ assert.doesNotMatch(migration,/(delete|update)\s+from\s+public\.sales_target_credit_shares/i);
+});
