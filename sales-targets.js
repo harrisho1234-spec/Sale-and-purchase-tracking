@@ -226,6 +226,10 @@
     const categoryAllowed=(plan.can_company||plan.can_business||plan.can_manage) && !!plan.business && S.business==='all' && scopedRep()===null && S.selectedReps===null;
     const repAllowed=(plan.can_company||plan.can_team||plan.can_manage||plan.can_own)&&S.business==='all';
     const yrRows=restrictedRows(S,false);
+    // Management credit is the same attribution as the Shared Targets workspace.
+    // Pending workspace loads are not mislabeled as $0 or raw invoice ownership.
+    const sharing=typeof window.getSharedSalesTargetCredits==='function'
+      ?window.getSharedSalesTargetCredits(S):null;
     const bottom=[];
     if(categoryAllowed)bottom.push('<div class="card rounded-2xl p-4"><h4 class="font-bold mb-3">Business Allocation · 100%</h4>'+
        '<div class="grid sm:grid-cols-3 gap-2">'+['RK','TK','PJ'].map(code=>{
@@ -234,16 +238,19 @@
        }).join('')+'</div></div>');
     if(repAllowed&&plan.reps?.length)bottom.push(
        '<div class="card rounded-2xl p-4"><h4 class="font-bold mb-2">Sales Rep Allocation · 100% of Company</h4>'+
-       '<p class="text-[11px] text-gray-500 mb-3">Each salesperson percentage applies to the full company target across RK + TK + PJ, not a showroom percentage.</p>'+
+       '<p class="text-[11px] text-gray-500 mb-3">Each salesperson percentage applies to the full company target. Actual uses approved sale shares and active Project credit splits where permitted, without changing company revenue.</p>'+
        '<div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="bg-[#faf9f6] text-gray-600">'+
        '<th class="text-left px-3 py-2">Sales Rep</th><th class="text-right px-3 py-2">Share</th><th class="text-right px-3 py-2">Target</th><th class="text-right px-3 py-2">Actual</th><th class="text-right px-3 py-2">Reached</th></tr></thead><tbody>'+
        plan.reps.filter(r=>!scopedRep()||String(r.id)===String(scopedRep())).filter(r=>S.selectedReps===null||S.selectedReps.has(String(r.id))).map(rep=>{
          const t=n(rep.annual_target)*periods.reduce((sum,p)=>sum+weight(p),0);
-         const a=sumActual(yrRows.filter(r=>String(r.sales_rep_id)===String(rep.id)),months);
+         const credited=sharing?.ready===true;
+         const awaiting=sharing?.ready===false;
+         const a=credited?n(sharing.credits.get(String(rep.id))):
+           awaiting?null:sumActual(yrRows.filter(r=>String(r.sales_rep_id)===String(rep.id)),months);
          const repStatus=rep.status==='resigned'?' · Resigned':rep.source==='target_only'?' · No login':'';
          return '<tr class="border-t"><td class="px-3 py-2 font-medium">'+h(rep.name)+'<span class="text-[10px] text-gray-500">'+h(repStatus)+'</span></td><td class="px-3 py-2 text-right">'+n(rep.percentage)+'%</td>'+
-           '<td class="px-3 py-2 text-right">'+moneyLocal(t)+'</td><td class="px-3 py-2 text-right">'+moneyLocal(a)+'</td>'+
-           '<td class="px-3 py-2 text-right font-bold">'+pct(a,t)+'</td></tr>';
+           '<td class="px-3 py-2 text-right">'+moneyLocal(t)+'</td><td class="px-3 py-2 text-right">'+(awaiting?'Loading credit…':moneyLocal(a))+'</td>'+
+           '<td class="px-3 py-2 text-right font-bold">'+(awaiting?'—':pct(a,t))+'</td></tr>';
        }).join('')+'</tbody></table></div></div>');
     root.innerHTML=manager+'<div class="card rounded-2xl p-4 mb-4">'+
       '<div class="flex flex-wrap items-center justify-between gap-3">'+
