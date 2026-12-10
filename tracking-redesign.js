@@ -678,7 +678,7 @@ window.existingSalesDoToggle=function(cb){
   }
 };
 
-window.openExistingSalesDoRequest=async function(orderId){
+window.openExistingSalesDoRequest=async function(orderId,{legacyInvoice=null}={}){
   // The new-order receipt may be opened immediately after navigation.
   // Refresh order details once if they have not reached this view yet.
   let o=invoiceById(orderId);
@@ -694,7 +694,7 @@ window.openExistingSalesDoRequest=async function(orderId){
   if(cleanStatus(o.status)==='cancelled'){
     return showToast('Cancelled Sales Order cannot request delivery.','err');
   }
-  if(!hasOfficialDoInvoice(o)){
+  if(!hasOfficialDoInvoice(o)&&!legacyInvoice){
     return showToast('Delivery Orders can only be requested from an official TK/RK invoice, not an SR.','err');
   }
 
@@ -737,13 +737,14 @@ window.openExistingSalesDoRequest=async function(orderId){
       </div>`;
     }).join(''):'<div class="rounded-xl border bg-gray-50 p-5 text-center text-sm text-gray-400">No physical product items are available on this Sales Order.</div>';
 
-    openModal('Request Delivery Order · '+esc(o.invoice_no||o.order_no||'Sales Order'),`
+    const invoiceLabel=legacyInvoice||o.sales_invoice_no||o.invoice_no||o.order_no||'Sales Order';
+    openModal('Request Delivery Order · '+esc(invoiceLabel),`
       <form id="existingSalesDoForm" class="space-y-4">
         <div class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">
           <b>Create a new DO request from this existing Sales Order.</b> Only quantities not already requested, delivered outside a DO, or cancelled can be requested. The system generates an official DO number immediately (DOYYMM-NNN). Stock can use it when preparing the release.
         </div>
         <div class="rounded-xl border bg-[#fcfbf8] p-4">
-          <div class="font-bold">${esc(o.invoice_no||o.order_no||'Sales Order')}</div>
+          <div class="font-bold">${esc(invoiceLabel)}</div>
           <div class="text-xs text-gray-500 mt-1">${esc(o.customer_name||'Customer')}${o.customer_phone?' · '+esc(o.customer_phone):''}</div>
         </div>
         <div class="space-y-2">${itemHtml}</div>

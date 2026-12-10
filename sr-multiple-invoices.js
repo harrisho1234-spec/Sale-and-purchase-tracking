@@ -92,7 +92,21 @@
      if(summary.error)throw summary.error;
      if(availability.error)throw availability.error;
      const invoices=(summary.data?.invoices||[]).filter(i=>i.status==='issued'&&i.id);
-     if(!invoices.length)return showToast('An officially issued TK/RK invoice is required before requesting DO.','err');
+     if(!invoices.length){
+       const lookup=await db.from('sales_orders')
+         .select('sales_invoice_no,invoice_request_status,invoice_issued_at,sales_flow_type,status')
+         .eq('id',orderId).single();
+       if(lookup.error)throw lookup.error;
+       const legacy=lookup.data;
+       const number=String(legacy?.sales_invoice_no||'').trim().toUpperCase();
+       const issued=Date.parse(legacy?.invoice_issued_at||'');
+       if(legacy?.sales_flow_type==='pre_order'&&legacy.status!=='cancelled'&&
+         legacy.invoice_request_status==='issued'&&/^(TK|RK)[-_]?[0-9]+([-_/][0-9]+)*$/.test(number)&&
+         issued<Date.parse('2026-12-10T00:00:00+07:00')&&typeof window.openExistingSalesDoRequest==='function'){
+         return window.openExistingSalesDoRequest(orderId,{legacyInvoice:number});
+       }
+       return showToast('An officially issued TK/RK invoice is required before requesting DO.','err');
+     }
      const left=new Map((availability.data||[]).map(x=>[String(x.sales_order_item_id),Math.max(0,Number(x.available_do_qty||0))]));
      const checked=await Promise.all(invoices.map(async i=>({...i,legacy_do_no:await legacyIssuedDo(i.id)})));
      const alreadyDelivered=checked.filter(i=>i.legacy_do_no);
