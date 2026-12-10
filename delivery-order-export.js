@@ -101,7 +101,7 @@
       '<td class="description">'+escapeHtml(item.description||'')+'</td>'+
       '<td class="center bold">'+escapeHtml(q)+' pcs</td>'+
       '<td><div class="photo">'+productImage(item.image_url)+'</div></td>'+
-      '<td class="remarks">'+escapeHtml(item.remarks||'')+'</td>'+
+      '<td class="remarks">'+escapeHtml([item.source_document_no?'Invoice: '+item.source_document_no:'',item.remarks||''].filter(Boolean).join(' · '))+'</td>'+
     '</tr>';
   }
 
