@@ -6,7 +6,7 @@
     {key:'sales',label:'Sales & Customers',icon:'▤',ids:['customers','sales-orders','tracking','rep-workspace','quotation-imports','sales-daily']},
     {key:'finance',label:'Finance & Control',icon:'$',ids:['approvals','payments','returns']},
     {key:'operations',label:'Products & Procurement',icon:'◇',ids:['products','stock-inventory','procurement','vendor-info','supplier-pos']},
-    {key:'management',label:'Management',icon:'▥',ids:['sales-access','stock-locations','users','sales-daily-review']},
+    {key:'management',label:'Management',icon:'▥',ids:['sales-access','stock-locations','users','sales-daily-review','system-audit']},
     {key:'reports',label:'Report',icon:'▥',ids:['reports','customer-database','showroom-visit','online']},
     {key:'marketing',label:'Marketing Department',icon:'✦',ids:['marketing']}
   ];
