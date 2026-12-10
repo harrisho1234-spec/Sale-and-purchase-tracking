@@ -143,7 +143,7 @@
       itemHtml+='<div class="py-3 grid lg:grid-cols-[1.7fr_90px_90px_95px_245px] gap-3 items-center">'+
         '<div class="flex gap-3 items-center min-w-0">'+
           '<div class="w-12 h-12 rounded-lg overflow-hidden bg-gray-100 shrink-0">'+(item.image_url?'<img src="'+esc(item.image_url)+'" class="w-full h-full object-cover">':'<div class="w-full h-full flex items-center justify-center text-[8px] text-gray-400">No Photo</div>')+'</div>'+
-          '<div class="min-w-0"><div class="text-[10px] font-bold text-[#a77d1a]">'+esc(item.product_code||'')+'</div><div class="text-sm font-semibold truncate">'+esc(item.item_name||'')+'</div><div class="text-[9px] text-gray-400">'+(item.inventory_tracking_enabled?'Linked to Stock':'Not linked to Stock')+' · '+esc(title(item.fulfillment_status||'ordered'))+'</div></div>'+
+          '<div class="min-w-0"><div class="text-[10px] font-bold text-[#a77d1a]">'+esc(item.product_code||'')+'</div><div class="text-sm font-semibold truncate">'+esc(item.item_name||'')+'</div>'+(item.source_document_no?'<div class="text-[10px] font-semibold text-blue-800">Invoice '+esc(item.source_document_no)+'</div>':'')+'<div class="text-[9px] text-gray-400">'+(item.inventory_tracking_enabled?'Linked to Stock':'Not linked to Stock')+' · '+esc(title(item.fulfillment_status||'ordered'))+'</div></div>'+
         '</div>'+
         '<div class="text-xs"><div class="text-gray-400">DO Qty</div><b>'+qty(item.requested_qty)+'</b></div>'+
         '<div class="text-xs"><div class="text-gray-400">OUT</div><b class="text-green-700">'+qty(item.delivered_qty)+'</b></div>'+
