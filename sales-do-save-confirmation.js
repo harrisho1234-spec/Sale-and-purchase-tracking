@@ -14,6 +14,8 @@
       orderId:String(receipt.orderId),
       documentNo:String(receipt.documentNo||'Sales Order'),
       hasDo:!!receipt.hasDo,
+      doError:String(receipt.doError||''),
+      doUnconfirmed:!!receipt.doUnconfirmed,
       flowType:String(receipt.flowType||''),
       doNo:String(receipt.doNo||''),
       requestedDate:String(receipt.requestedDate||''),
@@ -34,11 +36,17 @@
          '</b> · '+lastReceipt.itemCount+' product line(s) · Sent to Stock</div>'+
          (!lastReceipt.doNo?'<div class="text-xs text-amber-800">Check Inventory → Customer Fulfillment → DO Requests for the official number.</div>':'')+
        '</div>'
+      :lastReceipt.doError
+      ?'<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">'+
+         '<div class="font-bold text-amber-900">'+(lastReceipt.doUnconfirmed?'DO request not confirmed':'DO request not sent')+'</div>'+
+         '<div class="text-xs text-amber-800">'+escapeHtml(lastReceipt.doError)+'</div>'+
+         (lastReceipt.doUnconfirmed?'<div class="text-xs text-amber-800">Check Stock → Customer Fulfillment → DO Requests before submitting again.</div>':'')+
+       '</div>'
       :'<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">'+
          '<div class="font-bold text-amber-900">'+(isSr?'SR saved — TK/RK invoice required for DO':'Sales Order saved — No DO requested')+'</div>'+
          '<div class="text-xs text-amber-800">'+(isSr?'Convert the SR to an official TK/RK invoice before requesting delivery.':'No Delivery Order was sent to Stock. Request one now or later from Sales Tracking.')+'</div>'+
        '</div>';
-    const action=hasDo||isSr?''
+    const action=hasDo||isSr||lastReceipt.doUnconfirmed?''
       :'<button type="button" onclick="requestDoFromOrderConfirmation()" '+
        'class="px-4 py-2.5 rounded-xl bg-[#211d18] text-white text-xs font-bold">'+
        'Request DO Now →</button>';

@@ -292,6 +292,8 @@
     panel.classList.toggle('hidden',!any);
     const dateInput=document.getElementById('doRequestedDate');
     if(dateInput)dateInput.required=any;
+    const submit=document.getElementById('saveSalesOrderSubmit');
+    if(submit&&!submit.disabled)submit.textContent=any?'Save Invoice & Request DO':'Save Sale / Order';
   };
 
   window.addOrderItemRow=function(){
@@ -484,7 +486,7 @@
       return {line_position:idx+1,qty:doQty,sold_qty:soldQty,row:r};
     }).filter(Boolean);
     if(flow!=='stock_sale'&&doSelections.length)return showToast('DO requests are only available for official TK/RK invoices.','err');
-    const badDo=doSelections.find(x=>x.qty<=0||x.qty>x.sold_qty);
+    const badDo=doSelections.find(x=>!Number.isFinite(x.qty)||!Number.isFinite(x.sold_qty)||x.qty<=0||x.qty>x.sold_qty);
     if(badDo){
       badDo.row.querySelector('.do-request-qty')?.focus();
       return showToast('DO Qty must be greater than 0 and cannot exceed the sold quantity.','err');
@@ -499,6 +501,11 @@
 
     const repId=effectiveSalesRepId();
     const repName=effectiveSalesRepName();
+    const delivery=doSelections.length?{
+      date:requestedDoDate.value,
+      address:document.getElementById('doDeliveryAddress')?.value.trim()||null,
+      note:document.getElementById('doRequestNote')?.value.trim()||null
+    }:null;
     const orderDate=document.getElementById('orderDate').value;
     const selectedCustomerId=document.getElementById('orderCustomer').value;
     const selectedCustomer=(state.customers||[]).find(c=>String(c.id)===String(selectedCustomerId));
@@ -519,32 +526,6 @@
     const {data:insertedItems,error:itemErr}=await db.from('sales_order_items').insert(items).select('id,line_position');
     if(itemErr){await db.from('sales_orders').delete().eq('id',so.id);return showToast(itemErr.message,'err');}
 
-    let generatedDoNo='';
-    if(doSelections.length){
-      const idByPosition=new Map((insertedItems||[]).map(x=>[Number(x.line_position),x.id]));
-      const requestItems=doSelections.map(x=>({sales_order_item_id:idByPosition.get(Number(x.line_position)),qty:x.qty}));
-      if(requestItems.some(x=>!x.sales_order_item_id)){
-        await db.from('sales_orders').delete().eq('id',so.id);
-        return showToast('Could not link the selected DO items to the new Sales Order.','err');
-      }
-      const doReq=await db.rpc('submit_sales_delivery_request',{
-        p_sales_order_id:so.id,
-        p_requested_delivery_date:requestedDoDate.value,
-        p_delivery_address:document.getElementById('doDeliveryAddress')?.value.trim()||null,
-        p_request_note:document.getElementById('doRequestNote')?.value.trim()||null,
-        p_items:requestItems
-      });
-      if(doReq.error){
-        await db.from('sales_orders').delete().eq('id',so.id);
-        return showToast(doReq.error.message,'err');
-      }
-      // The database allocates the official monthly DO number on request creation.
-      try{
-        const lookup=await db.rpc('get_delivery_order_number',{p_delivery_request_id:doReq.data});
-        if(!lookup.error)generatedDoNo=String(lookup.data||'');
-      }catch(_){}
-    }
-
     if(calc.depositAmount>0){
       const note=calc.depositMode==='percent' ? `Initial deposit ${calc.depositValue}%` : 'Initial deposit amount';
       if(state.profile?.role==='sales'){
@@ -563,6 +544,42 @@
       }
     }
 
+    // Don't send a DO until invoice items and any initial payment have saved.
+    let generatedDoNo='', deliveryRequestId='', doError='', doUnconfirmed=false;
+    if(delivery){
+      const idByPosition=new Map((insertedItems||[]).map(x=>[Number(x.line_position),x.id]));
+      const requestItems=doSelections.map(x=>({sales_order_item_id:idByPosition.get(x.line_position),qty:x.qty}));
+      if(requestItems.some(x=>!x.sales_order_item_id)){
+        doError='The selected lines could not be linked to the saved invoice.';
+      }else{
+        try{
+          const result=await db.rpc('submit_sales_delivery_request',{
+            p_sales_order_id:so.id,
+            p_requested_delivery_date:delivery.date,
+            p_delivery_address:delivery.address,
+            p_request_note:delivery.note,
+            p_items:requestItems
+          });
+          if(result.error){
+            doError=result.error.message||'The request was rejected.';
+            doUnconfirmed=!result.error.code||/^5/.test(String(result.status||''));
+          }else if(result.data){
+            deliveryRequestId=String(result.data);
+            try{
+              const lookup=await db.rpc('get_delivery_order_number',{p_delivery_request_id:deliveryRequestId});
+              if(!lookup.error)generatedDoNo=String(lookup.data||'');
+            }catch(_){}
+          }else{
+            doError='No confirmation was returned.';
+            doUnconfirmed=true;
+          }
+        }catch(_){
+          doError='The request could not be confirmed.';
+          doUnconfirmed=true;
+        }
+      }
+    }
+
     if(managerContextActive() && typeof recordManagerRepAction==='function'){
       await recordManagerRepAction('create_sales_order','sales_order',so.id,{document_no:docNo,flow_type:flow,deposit_amount:calc.depositAmount});
     }
@@ -577,8 +594,8 @@
     if(window.documentFlowState) window.documentFlowState.loaded=false;
     closeModal();
     const receipt={
-      orderId:so.id,documentNo:docNo,hasDo:doSelections.length>0,
-      doNo:generatedDoNo,requestedDate:doSelections.length?requestedDoDate.value:'',
+      orderId:so.id,documentNo:docNo,hasDo:!!deliveryRequestId,
+      doNo:generatedDoNo,requestedDate:delivery?.date||'',doError,doUnconfirmed,
       itemCount:doSelections.length,flowType:flow,customerReviewPending
     };
     try{
@@ -589,13 +606,14 @@
     if(typeof window.showSavedSalesDoConfirmation==='function'){
       window.showSavedSalesDoConfirmation(receipt);
     }else{
-      showToast(receipt.hasDo?'Sales Order and DO request saved.':'Sales Order saved — No DO requested.');
+      if(receipt.doError)showToast('Invoice saved. DO not confirmed; check Stock → DO Requests before retrying.','err');
+      else showToast(receipt.hasDo?'Sales Order and DO request saved.':'Sales Order saved — No DO requested.');
     }
     }finally{
       savingSalesOrder=false;
       if(submitButton?.isConnected){
         submitButton.disabled=false;
-        submitButton.textContent='Save Sale / Order';
+        updateSalesDoPanel();
       }
     }
   };
