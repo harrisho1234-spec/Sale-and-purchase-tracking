@@ -11,6 +11,20 @@
   function round2(v){return Math.round((Number(v||0)+Number.EPSILON)*100)/100}
   function docNo(o){return o?.sales_invoice_no||o?.sr_no||o?.invoice_no||o?.order_no||'Order'}
   function flow(o){return (o?.sales_flow_type||o?.order_type)==='pre_order'?'pre_order':'stock_sale'}
+  function displayedConvertedInvoice(o){
+    if(flow(o)!=='pre_order'&&!/^SR/i.test(String(o?.sr_no||o?.order_no||'')))return '';
+    const official=x=>/^(TK|RK)[-_]?\d/i.test(String(x||'').trim());
+    const observed=(o?.linked_documents||[]).find(x=>x?.status==='issued'&&official(x.invoice_no));
+    if(observed)return String(observed.invoice_no).trim();
+    const legacy=o?.sales_invoice_no||o?.invoice_no||o?.order_no;
+    return (o?.invoice_request_status==='issued'||o?.invoice_issued_at)&&official(legacy)?String(legacy).trim():'';
+  }
+  window.getConvertedSourceSRLock=async function(orderId){
+    const {data,error}=await db.rpc('get_sales_order_sr_edit_lock',{p_order_id:orderId});
+    if(error)throw new Error(error.message||'Unable to check the SR invoice link.');
+    return String(data||'').trim();
+  };
+  function convertedOrderWarning(doc){return 'SR locked: invoice '+doc+' has been issued. Use the invoice workflow for corrections.';}
   function salesEditLocked(o){return requestEditMode()&&(o?.items||[]).some(i=>Number(i?.return_info?.qty_returned||0)>0||String(i?.fulfillment_status||'').toLowerCase()==='cancelled')}
   function salesEditLockLabel(o){if(!(o?.items||[]).length)return '';if((o.items||[]).some(i=>Number(i?.return_info?.qty_returned||0)>0))return 'Return/CN recorded';if((o.items||[]).some(i=>String(i?.fulfillment_status||'').toLowerCase()==='cancelled'))return 'Customer-cancelled item';return ''}
 
@@ -27,6 +41,18 @@
         box=document.createElement('div');
         box.className='sales-edit-box col-span-2 mt-2 pt-2 border-t flex items-center justify-end gap-2 flex-wrap';
         right.appendChild(box);
+      }
+      const converted=displayedConvertedInvoice(o);
+      if(converted){
+        const baseBtn=card.querySelector(`button[onclick="openSuperAdminInvoiceEdit('${o.id}')"]`);
+        if(baseBtn)baseBtn.classList.add('hidden');
+        const locked=document.createElement('span');
+        locked.dataset.orderId=o.id;
+        locked.className='sales-edit-order-btn rounded-lg bg-gray-100 px-3 py-2 text-[10px] font-bold text-gray-600';
+        locked.textContent='SR locked · '+converted+' issued';
+        locked.title=convertedOrderWarning(converted);
+        box.appendChild(locked);
+        continue;
       }
       const b=document.createElement('button');
       b.className='sales-edit-order-btn px-3 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 text-[10px] font-bold';
@@ -232,6 +258,8 @@
 
   window.openEditSalesOrder=async function(orderId){
     if(!canEditOrdersUI())return showToast('You do not have edit access here.','err');
+    try {const invoice=await window.getConvertedSourceSRLock(orderId);if(invoice)return showToast(convertedOrderWarning(invoice),'err');}
+    catch(err){return showToast(err.message,'err');}
     if(requestEditMode()){
       const pending=await db.from('sales_order_edit_requests').select('id,requested_at,request_note,status').eq('sales_order_id',orderId).eq('status','pending').maybeSingle();
       if(pending.error)return showToast(pending.error.message,'err');
@@ -275,7 +303,10 @@
   };
 
   async function saveEditSalesOrder(e){
-    e.preventDefault();const o=editState.order,f=flow(o),rows=[...document.querySelectorAll('#editOrderItems .edit-order-item-row')];if(!rows.length)return showToast('Order must have at least one item.','err');
+    e.preventDefault();
+    try {const invoice=await window.getConvertedSourceSRLock(editState.order.id);if(invoice)return showToast(convertedOrderWarning(invoice),'err');}
+    catch(err){return showToast(err.message,'err');}
+    const o=editState.order,f=flow(o),rows=[...document.querySelectorAll('#editOrderItems .edit-order-item-row')];if(!rows.length)return showToast('Order must have at least one item.','err');
     const subtotal=editSubtotal(),discount=Math.max(0,Math.min(subtotal,Number(document.getElementById('editDiscountAmount').value||0))),total=Math.max(round2(subtotal-discount),0);if(total+0.001<editState.paid)return showToast(`Order total cannot be lower than payments already received (${money(editState.paid)}).`,'err');
     const raw=String(document.getElementById('editDocumentNo').value||'').trim().toUpperCase().replace(/\s+/g,'');if(!raw)return showToast('Enter the SR/TK/RK number.','err');
     const auditReason=['super_admin','admin'].includes(role())?String(document.getElementById('editOrderAuditReason')?.value||'').trim():'';

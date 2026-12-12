@@ -159,6 +159,20 @@
   window.openSalesEditRequestDetail=async function(id){
     if(!reviewer())return typeof window.openSalesEditRequests==='function'?window.openSalesEditRequests():undefined;
     var r;try{r=await load(id)}catch(e){return showToast(e.message,'err')}
+    var locked;
+    try{locked=await window.getConvertedSourceSRLock(r.sales_order_id)}catch(e){return showToast(e.message,'err')}
+    if(r.status==='pending'&&locked){
+      var button=document.createElement('button');
+      openModal('SR Edit Locked · '+(r.document_no||'Order'),
+        '<div class="space-y-4"><p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">TK/RK invoice <b>'+esc(locked)+'</b> has been issued. You can reject this old request but cannot apply it to the SR.</p>'
+        +requestChangesHtml(r)
+        +'<div><label class="text-xs font-semibold">Rejection reason</label><textarea id="salesEditReviewNote" class="mt-1 w-full rounded border px-3 py-2" rows="2"></textarea></div>'
+        +'<div id="lockedSrReviewAction" class="flex justify-end"></div></div>');
+      button.type='button';button.className='rounded border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-600';
+      button.textContent='Reject Edit Request';button.onclick=()=>window.reviewSalesEditRequest(r.request_id,'reject');
+      document.getElementById('lockedSrReviewAction')?.appendChild(button);
+      return;
+    }
     var o=r.requested_order||{},items=Array.isArray(r.requested_items)?r.requested_items:[],pre=isPre(r);
     var customers=(state.customers||[]).map(function(c){return '<option value="'+c.id+'" '+(c.id===o.customer_id?'selected':'')+'>'+esc(c.name)+'</option>'}).join('');
     var html='<form id="reviewSalesEditForm" class="space-y-5">'
