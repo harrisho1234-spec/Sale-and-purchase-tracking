@@ -144,7 +144,7 @@
     if(managerContext())orders=orders.filter(x=>x.sales_rep_id===managerRepId());
     window._returnableSalesOrders=orders;
     openModal('Create Customer Return / CN',`<form id="salesReturnForm" class="grid md:grid-cols-2 gap-4">
-      <div><label class="text-xs font-semibold">CN Number</label><input id="returnCnNo" class="mt-1 w-full border rounded-xl px-3 py-2.5" placeholder="Leave blank for automatic CN"><div class="text-[10px] text-gray-400 mt-1">Example: CN-00015</div></div>
+      <div><label class="text-xs font-semibold">CN Number</label><input id="returnCnNo" class="mt-1 w-full border rounded-xl px-3 py-2.5" placeholder="Leave blank for automatic CN"><div class="text-[10px] text-gray-400 mt-1">For a corrected submission, enter the rejected CN number. Leave blank for a new number.</div></div>
       <div><label class="text-xs font-semibold">Return Date</label><input id="returnDate" type="date" value="${today()}" class="mt-1 w-full border rounded-xl px-3 py-2.5"></div>
       <div class="md:col-span-2 relative">
         <label class="text-xs font-semibold">Start With Invoice / Customer</label>
