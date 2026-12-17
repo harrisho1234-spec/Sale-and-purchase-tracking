@@ -380,7 +380,7 @@ test('Project Daily approvals shows only pending edits; history still opens rout
   {id:'routine',department:'Project',userId:'p',date:'2026-12-17',amStatus:'Submitted',pmStatus:'Submitted',taskIds:['t'],results:[{id:'t',status:'Completed',result:'Original result'}]},
   {id:'edit',department:'Project',userId:'p',date:'2026-12-16',amEditRequests:[{id:'q',status:'Pending',reason:'A requested edit'}]}
  ]},allowedDepartment:dep=>dep==='Project',h:x=>String(x||''),btn:'button',solid:'button',
- taskById:()=>({title:'Example task'}),openModal:(_,s)=>{html=s},say:(_,err)=>{if(err)html='Denied';}};
+ taskById:()=>({title:'Example task'}),projectDeadline:()=>null,projectPastDeadline:()=>false,openModal:(_,s)=>{html=s},say:(_,err)=>{if(err)html='Denied';}};
  c.window=c;
  vm.runInNewContext(source,c);
  const queue=c.projectApprovals();

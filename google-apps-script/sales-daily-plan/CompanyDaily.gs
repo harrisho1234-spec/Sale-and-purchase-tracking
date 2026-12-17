@@ -55,10 +55,16 @@ function cdDaily(r){let ids=[],results=[],originalTaskIds=[],planRevisions=[];
  let amEditRequests=[];try{amEditRequests=JSON.parse(r[22]||'[]')}catch(_){}
  return{id:r[0],date:r[1],userId:r[2],department:r[3],amStatus:r[4],amAt:r[5],taskIds:ids,pmStatus:r[7],pmAt:r[8],results,reviewStatus:r[10],comment:r[11],reviewedBy:r[12],reviewedAt:r[13],latePmAllowed:String(r[14]||'').toUpperCase()==='TRUE',latePmApprovedBy:r[15]||'',latePmApprovedAt:r[16]||'',originalTaskIds:Array.isArray(originalTaskIds)&&originalTaskIds.length?originalTaskIds:ids,planRevisions:Array.isArray(planRevisions)?planRevisions:[],amReviewStatus:r[19]||((r[3]==='Project'&&r[4]==='Submitted')?'Pending Review':'Not Submitted'),amReviewedBy:r[20]||'',amReviewedAt:r[21]||'',amEditRequests:Array.isArray(amEditRequests)?amEditRequests:[],amManagerComment:r[23]||''}}
 function cdAudit(ss,a,action,type,id,before,after){cdTab(ss,'audit').appendRow([new Date().toISOString(),a.user_id,action,type,id,JSON.stringify(before||{}).slice(0,6000),JSON.stringify(after||{}).slice(0,6000)])}
+function cdPmSnapshots(ss){const sh=ss.getSheetByName('Company Daily Audit');return wdSnapshotIndex(sh?sh.getDataRange().getDisplayValues().slice(1):[],4,2,6,['PM_DEADLINE_RECORDED','EVENING_SUBMITTED'])}
+function cdPmReportPolicy(calendar,snapshots,row){return snapshots.get(String(row[0]))||(row[8]?wdLegacy(row[1]):wdResolve(calendar,row[2],row[1]))}
+function cdPmPolicy(ss,row){return cdPmReportPolicy(wdLoadCalendar(ss),cdPmSnapshots(ss),row)}
+function cdWithDeadline(report,rule){return {...report,pmDeadline:rule.due,pmDeadlineMode:rule.mode,pmSubmittedLate:
+ report.pmStatus==='Submitted'&&wdHasPassed(rule,Date.parse(report.pmAt))}}
 function cdList(ss,a){
  const tasks=cdRows(cdTab(ss,'tasks')).map(x=>cdTask(x.r)).filter(t=>cdManager(a,t.department)||String(t.requestedBy)===String(a.user_id)||(String(t.assigneeId)===String(a.user_id)&&t.requestStatus==='Approved'));
- const daily=cdRows(cdTab(ss,'daily')).filter(x=>String(x.r[2])===String(a.user_id)||cdManager(a,x.r[3])).map(x=>cdDaily(x.r));
- return{lifecycleVersion:1,tasks,daily,staff:a.staff||[],categories:CD_CATS,actor:{id:a.user_id,name:a.name,department:a.department,role:a.role,canReview:a.can_review,allDepartments:a.all_departments}};
+ const calendar=wdLoadCalendar(ss),snapshots=cdPmSnapshots(ss);
+ const daily=cdRows(cdTab(ss,'daily')).filter(x=>String(x.r[2])===String(a.user_id)||cdManager(a,x.r[3])).map(x=>x.r[3]==='Project'?cdWithDeadline(cdDaily(x.r),cdPmReportPolicy(calendar,snapshots,x.r)):cdDaily(x.r));
+ return{lifecycleVersion:1,policyVersion:wdPolicyVersion(calendar),tasks,daily,staff:a.staff||[],categories:CD_CATS,actor:{id:a.user_id,name:a.name,department:a.department,role:a.role,canReview:a.can_review,allDepartments:a.all_departments}};
 }
 function cdProjectTaskHistory(ss,a,p){
  const id=cdRaw(p.id,80);
@@ -187,7 +193,7 @@ function cdSubmitAM(ss,a,p){return cdWithLock(function(){
  row[4]='Submitted';row[5]=new Date().toISOString();row[6]=JSON.stringify(ids);
  if(a.department==='Project'){row[17]=JSON.stringify(ids);row[18]='[]';row[19]='Pending Review';row[22]='[]';}
  if(found)sh.getRange(found.n,1,1,CD_HEADERS.daily.length).setValues([cdPad(row,CD_HEADERS.daily.length)]);else sh.appendRow(cdPad(row,CD_HEADERS.daily.length));
- cdAudit(ss,a,'MORNING_SUBMITTED','daily',row[0],{},cdDaily(row));return cdDaily(row);
+ cdAudit(ss,a,'MORNING_SUBMITTED','daily',row[0],{},cdDaily(row));return row[3]==='Project'?cdWithDeadline(cdDaily(row),cdPmPolicy(ss,row)):cdDaily(row);
 })}
 function cdAmendProjectPlan(ss,a,p){return cdWithLock(function(){
  if(a.department!=='Project')throw Error('Project role required');
@@ -222,12 +228,13 @@ function cdSubmitPM(ss,a,p){return cdWithLock(function(){
  const date=cdDate(p.date),sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[1]===date&&String(x.r[2])===String(a.user_id));
  if(!found||found.r[4]!=='Submitted')throw Error('Submit Morning Plan first');
  if(found.r[7]==='Submitted'&&found.r[10]!=='Changes Requested')throw Error('Evening Result already submitted');
- // Same next-day 10:00 AM Phnom Penh rule as Sales, with manager-authorized override.
+ // Same 10:00 AM Phnom Penh schedule as Sales, with manager-authorized override.
+ const previousDeadline=a.department==='Project'?cdPmSnapshots(ss).get(String(found.r[0])):null;
+ const deadline=a.department==='Project'?(previousDeadline||(found.r[8]?wdLegacy(date):wdResolve(wdLoadCalendar(ss),found.r[2],date))):null;
  // A reviewer-requested correction is not treated as the initial missing evening report.
  if(a.department==='Project' && found.r[10]!=='Changes Requested'){
-  const deadline=Date.parse(date+'T10:00:00+07:00')+24*60*60*1000;
   const allowedLate=String(found.r[14]||'').toUpperCase()==='TRUE';
-  if(Date.now()>deadline && !allowedLate)throw Error('Evening Result deadline passed (next day 10:00 AM Cambodia time). Ask your Project Manager/Admin to allow a late submission.');
+  if(wdHasPassed(deadline,Date.now())&&!allowedLate)throw Error('Evening Result deadline passed (10:00 AM on '+deadline.due.slice(0,10)+', Cambodia time). Ask your Project Manager/Admin to allow a late submission.');
  }
  const ids=JSON.parse(found.r[6]||'[]'),res=Array.isArray(p.results)?p.results:[];
  if(ids.length!==res.length||new Set(res.map(x=>String(x.id))).size!==ids.length||ids.some(id=>!res.some(x=>String(x.id)===id)))throw Error('Result required for each planned task');
@@ -257,13 +264,17 @@ function cdSubmitPM(ss,a,p){return cdWithLock(function(){
   taskSheet.getRange(match.n,1,1,CD_HEADERS.tasks.length).setValues([cdPad(tr,CD_HEADERS.tasks.length)]);
   cdAudit(ss,a,'TASK_EVENING_RESULT','task',tr[0],before,cdTask(tr));
  }
- cdAudit(ss,a,'EVENING_SUBMITTED','daily',row[0],previous,cdDaily(row));return cdDaily(row);
+ if(deadline&&!previousDeadline)cdAudit(ss,a,'PM_DEADLINE_RECORDED','daily',row[0],{},{eveningDeadline:deadline});
+ const saved=deadline?cdWithDeadline(cdDaily(row),deadline):cdDaily(row);
+ cdAudit(ss,a,'EVENING_SUBMITTED','daily',row[0],previous,{eveningDeadline:deadline,...saved});return saved;
 })}
 function cdAllowLatePM(ss,a,p){return cdWithLock(function(){
  const sh=cdTab(ss,'daily'),found=cdRows(sh).find(x=>x.r[0]===String(p.id||''));
  if(!found)throw Error('Report not found');
  if(found.r[3]!=='Project'||!cdManager(a,'Project'))throw Error('Project Manager/Admin permission required');
  if(found.r[4]!=='Submitted'||found.r[7]==='Submitted')throw Error('Only a missing Project Evening Result can be authorized');
+ const rule=cdPmPolicy(ss,found.r);
+ if(rule.mode!=='calendar_day'&&!wdHasPassed(rule,Date.now()))throw Error('This Evening Result is not past a confirmed deadline');
  const before=cdDaily(found.r),row=found.r.slice();
  row[14]='TRUE';row[15]=a.user_id;row[16]=new Date().toISOString();
  sh.getRange(found.n,1,1,17).setValues([row.slice(0,17)]);

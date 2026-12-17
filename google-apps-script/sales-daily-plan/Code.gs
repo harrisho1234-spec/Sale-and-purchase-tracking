@@ -63,7 +63,7 @@ function authenticate(token){
  return access;
 }
 function dispatch(ss,actor,action,p){
- if(action==='ping')return{connected:true,sheet:ss.getName(),role:actor.role,policyVersion:'next-day-10am-20261104'};
+ if(action==='ping')return{connected:true,sheet:ss.getName(),role:actor.role,policyVersion:wdPolicyVersion(wdLoadCalendar(ss))};
  if(action==='append_todo_am')return appendTodoAm(ss,actor,p);
  if(action==='todo_lifecycle')return todoLifecycle(ss,actor,p);
  if(action==='todo_list')return todoList(ss,actor,p);
@@ -94,10 +94,10 @@ function tab(ss,key){const sheet=ss.getSheetByName(TAB[key]);if(!sheet)throw Err
 function data(sheet){return sheet.getDataRange().getDisplayValues().slice(1)}
 function now(){return new Date().toISOString()}
 function today(){return Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')}
-// Evening Results are due at 10:00 AM on the next calendar day (Asia/Phnom_Penh).
+// Legacy reports retain their original calendar-day deadline. Calendar-enabled reports use WorkingDeadline.gs.
 function pmDeadline(date){const d=new Date(iso(date)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)+'T10:00:00+07:00'}
-function pmLate(report){return report[5]==='Submitted'&&report[7]!=='Submitted'&&report[9]!=='Changes Requested'&&new Date().getTime()>Date.parse(pmDeadline(report[1]))}
-function pmSubmittedLate(report){return report[7]==='Submitted'&&!!report[8]&&Date.parse(report[8])>Date.parse(pmDeadline(report[1]))}
+function pmLate(report,deadline=pmDeadline(report[1])){return report[5]==='Submitted'&&report[7]!=='Submitted'&&report[9]!=='Changes Requested'&&wdHasPassed({due:deadline},Date.now())}
+function pmSubmittedLate(report,deadline=pmDeadline(report[1])){return report[7]==='Submitted'&&!!report[8]&&wdHasPassed({due:deadline},Date.parse(report[8]))}
 function iso(d){d=String(d||'');const parsed=new Date(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==d)throw Error('Select a valid date');return d}
 function dayWindow(d){const td=today();if(Math.abs(Date.parse(d)-Date.parse(td))>1000*60*60*24*45)throw Error('Daily Report date must be within 45 days of today')}
 function val(v,n=2000){v=String(v===null||v===undefined?'':v).trim();if(v.length>n)throw Error('Field exceeds '+n+' characters');return v}
@@ -109,7 +109,7 @@ function ensureReview(a){if(!a.can_review||!['manager','admin','super_admin'].in
 function reportFor(sheet,date,id){const rows=data(sheet);const i=rows.findIndex(r=>r[1]===date&&r[2]===id);return{i:i<0?-1:i+2,row:i<0?null:rows[i]}}
 function taskRows(sheet,reportId){return data(sheet).map((r,i)=>({rowNo:i+2,row:r})).filter(x=>x.row[1]===reportId)}
 function taskOutput(r){return{id:r[0],reportId:r[1],date:r[2],userId:r[3],sort:Number(r[4]||0),category:r[5],plan:r[6],customerId:r[7],customerName:r[8],priority:r[9],plannedFollowup:r[10],status:r[11],result:r[12],nextFollowup:r[13],completedAt:r[14],todoTaskId:r[17]||''}}
-function reportOutput(r,tasks){return{id:r[0],date:r[1],userId:r[2],salesperson:r[3],amStatus:r[5],amSubmittedAt:r[6],pmStatus:r[7],pmSubmittedAt:r[8],reviewStatus:r[9],managerComment:r[10],reviewedBy:r[11],reviewedAt:r[12],pmDeadline:pmDeadline(r[1]),pmOverdue:pmLate(r),pmSubmittedLate:pmSubmittedLate(r),tasks}}
+function reportOutput(r,tasks,rule=wdLegacy(r[1])){return{id:r[0],date:r[1],userId:r[2],salesperson:r[3],amStatus:r[5],amSubmittedAt:r[6],pmStatus:r[7],pmSubmittedAt:r[8],reviewStatus:r[9],managerComment:r[10],reviewedBy:r[11],reviewedAt:r[12],pmDeadline:rule.due,pmDeadlineMode:rule.mode,pmOverdue:pmLate(r,rule.due),pmSubmittedLate:pmSubmittedLate(r,rule.due),tasks}}
 function visibleActor(a,id){return a.can_review?true:String(id)===String(a.user_id)}
 function fetchTeam(a){return new Set((a.sales_people||[]).map(x=>String(x.user_id)))}
 function visibleReport(a,r){if(!a.can_review)return r[2]===a.user_id;return fetchTeam(a).has(String(r[2]))}
@@ -119,6 +119,9 @@ function latePmSheet(ss){
  return sh;
 }
 function allowedLatePmReports(ss){const sh=ss.getSheetByName('Daily Late PM Permissions');return sh?new Set(data(sh).filter(r=>r[0]).map(r=>String(r[0]))):new Set()}
+function salesPmSnapshots(ss){return wdSnapshotIndex(data(tab(ss,'audit')),3,5,7,['PM_DEADLINE_RECORDED','PM_SUBMITTED','PM_SUBMITTED_LATE'])}
+function salesPmReportPolicy(calendar,snapshots,row){return snapshots.get(String(row[0]))||(row[8]?wdLegacy(row[1]):wdResolve(calendar,row[2],row[1]))}
+function salesPmPolicy(ss,row){return salesPmReportPolicy(wdLoadCalendar(ss),salesPmSnapshots(ss),row)}
 function allowLatePm(ss,a,p){
  ensureReview(a);
  const id=val(p.reportId,80),reason=saveText(p.reason,750);
@@ -128,8 +131,8 @@ function allowLatePm(ss,a,p){
  if(!fetchTeam(a).has(String(row[2])))throw Error('Not authorized for this salesperson');
  if(row[5]!=='Submitted'||row[7]==='Submitted'||row[9]==='Changes Requested')
   throw Error('Only missing initial Evening Results can receive this exception');
- if(new Date().getTime()<=Date.parse(pmDeadline(row[1])))
-  throw Error('This Evening Result is still within the normal deadline');
+ if(!wdHasPassed(salesPmPolicy(ss,row),Date.now()))
+  throw Error('This Evening Result is not past a confirmed deadline');
  if(allowedLatePmReports(ss).has(id))return {reportId:id,allowed:true,alreadyAllowed:true};
  latePmSheet(ss).appendRow([id,a.user_id,now(),reason]);
  audit(ss,a,id,'LATE_PM_ALLOWED',{date:row[1]},{reason});
@@ -145,10 +148,10 @@ function readReports(ss,a,p){
  const amRevisions=amRevisionStates(ss);
  const extraIndex={};data(additionalSheet(ss)).forEach(r=>(extraIndex[r[1]]||(extraIndex[r[1]]=[])).push({id:r[0],category:r[4],customerName:r[5],result:r[6],nextFollowup:r[7],sourceType:r[9]||'',sourceId:r[10]||''}));
  const editIndex={};editRows(ss).forEach(x=>(editIndex[x.row[1]]||(editIndex[x.row[1]]=[])).push({id:x.row[0],section:x.row[3],reason:x.row[4],status:x.row[5],requestedAt:x.row[6],decisionNote:x.row[9]}));
- const lateGrants=allowedLatePmReports(ss);
- return{reports:all.map(r=>({...reportOutput(r,(taskIndex[r[0]]||[]).sort((x,y)=>x.sort-y.sort)),editRequests:editIndex[r[0]]||[],lateSubmissionAllowed:lateGrants.has(String(r[0])),amTodoAmended:amended.has(String(r[0])),amRevisionPending:!!amRevisions[String(r[0])]?.pending,
+ const lateGrants=allowedLatePmReports(ss),calendar=wdLoadCalendar(ss),snapshots=salesPmSnapshots(ss);
+ return{reports:all.map(r=>({...reportOutput(r,(taskIndex[r[0]]||[]).sort((x,y)=>x.sort-y.sort),salesPmReportPolicy(calendar,snapshots,r)),editRequests:editIndex[r[0]]||[],lateSubmissionAllowed:lateGrants.has(String(r[0])),amTodoAmended:amended.has(String(r[0])),amRevisionPending:!!amRevisions[String(r[0])]?.pending,
   amRevision:amRevisions[String(r[0])]||null,additionalActivities:extraIndex[r[0]]||[]})),
- salesPeople:a.can_review?a.sales_people||[]:[],today:today(),policyVersion:'next-day-10am-20261104'};
+ salesPeople:a.can_review?a.sales_people||[]:[],today:today(),policyVersion:wdPolicyVersion(calendar)};
 }
 function buildTask(t,date,user,reportId,sort,old){
  if(!t||typeof t!=='object')throw Error('Invalid planned task');
@@ -207,7 +210,7 @@ function appendTodoAm(ss,a,p){
  const task=data(todoSheet(ss)).find(r=>String(r[0])===id&&String(r[3])===String(a.user_id));
  if(!task||task[15]||task[17])throw Error('This To-Do task is not available to your Sales account');
  const reportId=found.row[0],existing=taskRows(taskSheet,reportId);
- if(existing.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,existing.map(x=>taskOutput(x.row)))};
+ if(existing.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,existing.map(x=>taskOutput(x.row)),salesPmPolicy(ss,found.row))};
  if(existing.length>=20)throw Error('Maximum 20 Morning Plan tasks');
  const plan={plan:task[1],category:'Other',priority:task[7],plannedFollowup:task[6],todoTaskId:id};
  const row=buildTask(plan,date,a.user_id,reportId,existing.length+1,null);
@@ -217,7 +220,7 @@ function appendTodoAm(ss,a,p){
   if(!available||available[15]||available[17])throw Error('Task no longer available');
   // Recheck under lock to avoid concurrent duplicate amendments.
   const latest=taskRows(taskSheet,reportId);
-  if(latest.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,latest.map(x=>taskOutput(x.row)))};
+  if(latest.some(x=>String(x.row[17]||'')===id))return{alreadyAdded:true,report:reportOutput(found.row,latest.map(x=>taskOutput(x.row)),salesPmPolicy(ss,found.row))};
   if(latest.length>=20)throw Error('Maximum 20 Morning Plan tasks');
   row[4]=latest.length+1;
   taskSheet.appendRow(row);
@@ -225,7 +228,7 @@ function appendTodoAm(ss,a,p){
   reportSheet.getRange(found.i,15).setValue(stamp);
   audit(ss,a,reportId,'AM_TODO_APPENDED',{taskCount:latest.length,amSubmittedAt:found.row[6],pmStatus:found.row[7],reviewStatus:found.row[9]},{task:taskOutput(row),taskCount:latest.length+1,updatedAt:stamp});
   const updated=found.row.slice();updated[14]=stamp;
-  return{added:true,report:reportOutput(updated,[...latest.map(x=>taskOutput(x.row)),taskOutput(row)])};
+  return{added:true,report:reportOutput(updated,[...latest.map(x=>taskOutput(x.row)),taskOutput(row)],salesPmPolicy(ss,updated))};
  }finally{SpreadsheetApp.flush();lock.releaseLock()}
 }
 function saveAm(ss,a,p,submit){
@@ -298,7 +301,7 @@ function saveAm(ss,a,p,submit){
    {tasks:oldTasks.map(x=>taskOutput(x.row))},{tasks:rows.map(taskOutput),date});
  }
  if(amApproved&&submit)closeEditApproval(ss,reportId,'AM');
- return reportOutput(fresh,rows.map(taskOutput));
+ return reportOutput(fresh,rows.map(taskOutput),salesPmPolicy(ss,fresh));
 }
 function additionalSheet(ss){let sh=ss.getSheetByName('Daily Additional Activities');if(!sh){sh=ss.insertSheet('Daily Additional Activities');sh.appendRow(['ID','Report ID','Date','User ID','Category','Customer','Outcome','Next Follow-up','Created At','Source Type','Source ID'])}return sh}
 function additionalRows(ss,id){return data(additionalSheet(ss)).filter(r=>r[1]===id).map(r=>({id:r[0],category:r[4],customerName:r[5],result:r[6],nextFollowup:r[7]}))}
@@ -336,11 +339,13 @@ function savePm(ss,a,p,submit){
  if(found.row[7]==='Submitted')throw Error('Evening results have already been submitted. Ask Manager to request changes.');
  // Initial submission: hard deadline. Resubmissions after manager corrections
  // or an approved PM edit are permitted; management can authorize late first PM.
- if(submit&&Date.now()>Date.parse(pmDeadline(date))&&
+ const previousDeadline=salesPmSnapshots(ss).get(String(found.row[0]));
+ const deadline=previousDeadline||(found.row[8]?wdLegacy(date):wdResolve(wdLoadCalendar(ss),found.row[2],date));
+ if(submit&&wdHasPassed(deadline,Date.now())&&
   found.row[9]!=='Changes Requested'&&
   !editState(ss,found.row[0]).some(x=>x.section==='PM'&&x.status==='Approved')&&
   !allowedLatePmReports(ss).has(String(found.row[0])))
-  throw Error('Evening Result deadline passed (10:00 AM the following day, Phnom Penh time). Ask your Manager/Admin to allow a late submission.');
+  throw Error('Evening Result deadline passed (10:00 AM on '+deadline.due.slice(0,10)+', Phnom Penh time). Ask your Manager/Admin to allow a late submission.');
  const original=taskRows(tasks,found.row[0]),received=Array.isArray(p.results)?p.results:[];
  const categories=['Customer Visit','Customer Follow-up','Online Inquiry','Quotation','Sales Order','Showroom Work','Other'];
  const extras=Array.isArray(p.additionalActivities)?p.additionalActivities:[];
@@ -379,14 +384,15 @@ function savePm(ss,a,p,submit){
  cleaned.forEach(r=>extrasSheet.appendRow(r));
  updates.forEach(entry=>tasks.getRange(entry.rowNo,1,1,entry.row.length).setValues([entry.row]));
  const report=found.row.slice();
- const late=submit&&new Date().getTime()>Date.parse(pmDeadline(date));
+ const late=submit&&wdHasPassed(deadline,Date.now());
  report[7]=submit?'Submitted':'Draft';report[8]=submit?now():'';report[9]='Pending';
  if(submit){report[11]='';report[12]=''} // Each submitted revision needs a fresh manager review.
  report[14]=now();
- reports.getRange(found.i,1,1,15).setValues([report]);
- audit(ss,a,report[0],submit?(late?'PM_SUBMITTED_LATE':'PM_SUBMITTED'):'PM_DRAFT_SAVED',{tasks:original.map(x=>taskOutput(x.row))},{tasks:updates.map(x=>taskOutput(x.row)),deadline:pmDeadline(date),submittedAt:report[8],late});
+ reports.getRange(found.i,1,1,15).setValues([report.slice(0,15)]);
+ if(submit&&!previousDeadline) audit(ss,a,report[0],'PM_DEADLINE_RECORDED',{},{eveningDeadline:deadline});
+ audit(ss,a,report[0],submit?(late?'PM_SUBMITTED_LATE':'PM_SUBMITTED'):'PM_DRAFT_SAVED',{tasks:original.map(x=>taskOutput(x.row))},{eveningDeadline:deadline,deadline:deadline.due,submittedAt:report[8],late,tasks:updates.map(x=>taskOutput(x.row))});
  if(submit)closeEditApproval(ss,report[0],'PM');
- return {...reportOutput(report,taskRows(tasks,report[0]).map(x=>taskOutput(x.row))),additionalActivities:additionalRows(ss,report[0])};
+ return {...reportOutput(report,taskRows(tasks,report[0]).map(x=>taskOutput(x.row)),deadline),additionalActivities:additionalRows(ss,report[0])};
 }
 function reviewReport(ss,a,p){
  ensureReview(a);
