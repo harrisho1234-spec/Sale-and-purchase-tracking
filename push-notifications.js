@@ -168,7 +168,7 @@
         if(error)throw error;
         if(data)base=data;
       }catch(err){console.warn('Other app attention unavailable; continuing Google Sheet alerts:',err.message||err)}
-      // The database powers real web-push alerts. Daily Plan reviews live only
+      // The database powers real web-push alerts. Daily edit requests live only
       // in Google Sheets, so add their authenticated count to the IN-APP bell.
       // Do not store or duplicate report content in Supabase.
       // Independent permission-checked Google Sheets lookups run in parallel.
@@ -178,8 +178,8 @@
           if(typeof window.getSalesDailyApprovalQueue!=='function')return 0;
           try{
             const rows=await window.getSalesDailyApprovalQueue();
-            return Array.isArray(rows)?rows.length:0;
-          }catch(err){console.warn('Google Sheet daily reviews could not update app bell:',err.message||err);return 0}
+            return Array.isArray(rows)?rows.filter(row=>row?.kind==='edit').length:0;
+          }catch(err){console.warn('Google Sheet daily edit requests could not update app bell:',err.message||err);return 0}
         })(),
         (async()=>{
           if(typeof window.getSalesDailyAttention!=='function')
@@ -203,14 +203,14 @@
       const overdueCount=Math.max(0,Number(todoAlerts.overdueCount||0));
       const summaries=[];
       if(overdueCount)summaries.push(overdueCount+' overdue Sales To-Do task'+(overdueCount===1?'':'s'));
-      if(dailyCount)summaries.push(dailyCount+' pending Team Daily Review'+(dailyCount===1?'':'s'));
+      if(dailyCount)summaries.push(dailyCount+' pending Daily Edit Request'+(dailyCount===1?'':'s'));
       if(dailyAlerts.missingCount)summaries.push(dailyAlerts.missingCount+' missing Evening Result'+(dailyAlerts.missingCount===1?'':'s'));
       if(dailyAlerts.unfinishedCount)summaries.push(dailyAlerts.unfinishedCount+' unfinished sales task'+(dailyAlerts.unfinishedCount===1?'':'s'));
       if(Number(base.count||0))summaries.push(base.body||Number(base.count)+' other action items');
       P.sections=[
         ...(overdueCount?[{name:'Overdue Sales To-Do',count:overdueCount,target:'sales-todo-overdue',items:Array.isArray(todoAlerts.items)?todoAlerts.items:[]}]:[]),
         ...(dailyAlerts.missingCount?[{name:'Missing Evening Results',count:Number(dailyAlerts.missingCount),target:dailyAlerts.target}]:[]),
-        ...(dailyCount?[{name:'Pending Team Daily Reviews',count:dailyCount,target:'approvals'}]:[]),
+        ...(dailyCount?[{name:'Pending Daily Edit Requests',count:dailyCount,target:'approvals'}]:[]),
         ...(dailyAlerts.unfinishedCount?[{name:'Unfinished Daily Plan tasks',count:Number(dailyAlerts.unfinishedCount),target:dailyAlerts.target}]:[]),
         ...(Number(base.count||0)?[{name:'Other app action items',count:Number(base.count),target:base.target||'dashboard'}]:[])
       ];

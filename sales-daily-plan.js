@@ -402,7 +402,7 @@ window.saveSalesDailyEvening=async submit=>{
  const results=capturePm();const additionalActivities=captureAdditional();if(submit&&results.some(x=>!x.status))return toast('Update the status of every planned task before submitting',true);
  if(submit&&results.some(x=>!x.result.trim()))return toast('Write an actual outcome for every morning task before submitting',true);
  ui.loading=true;
- try{await api(submit?'submit_pm':'save_pm',{date:ui.date,results,additionalActivities});toast(submit?'Evening results submitted for manager review':'Evening draft saved');await reload();window.invalidateSalesDailyApprovals?.()}
+ try{await api(submit?'submit_pm':'save_pm',{date:ui.date,results,additionalActivities});toast(submit?'Evening results submitted':'Evening draft saved');await reload();window.invalidateSalesDailyApprovals?.()}
  catch(e){toast(e.message,true)}finally{ui.loading=false}
 };
 window.closeSalesDailyShare=()=>document.getElementById('salesDailyShareOverlay')?.remove();
@@ -426,7 +426,7 @@ const formatDailySubmittedAt=value=>{
 function managerReviewStatus(r){
  if(r.reviewStatus==='Reviewed')return 'Reviewed';
  if(r.reviewStatus==='Changes Requested')return 'Corrections Requested';
- return r.pmStatus==='Submitted'?'Awaiting Manager Review':'Not Ready (PM not submitted)';
+ return r.pmStatus==='Submitted'?'Not reviewed (optional)':'Not Ready (PM not submitted)';
 }
 function managerReviewAudit(r){
  if(!['Reviewed','Changes Requested'].includes(r.reviewStatus))return '';
@@ -648,7 +648,7 @@ function renderSalesHome(){
  '<span class="rounded-lg bg-blue-50 px-3 py-2 text-xs">PM: <b>'+h(report?.pmStatus||'Not Started')+'</b></span>'+
  '<span class="rounded-lg bg-gray-100 px-3 py-2 text-xs">Manager review: <b>'+h(report?managerReviewStatus(report):'Not Ready (PM not submitted)')+'</b></span></div></div>'+
  (report?.managerComment?'<div class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs"><b>Manager note:</b> '+h(report.managerComment)+'</div>':'')+
- (report?.amRevisionPending?'<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><b>Morning Plan amended after Evening Result.</b> Original PM and manager review remain unchanged. Awaiting management amendment acknowledgment.</div>':'')+
+ (report?.amRevisionPending?'<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><b>Morning Plan amended after Evening Result.</b> Original PM and manager review remain unchanged. Available in Team Daily Review.</div>':'')+
  (isOverdue(report)?'<div class="rounded-xl border border-red-200 bg-red-50 text-red-800 p-3 text-sm"><b>Overdue Evening Result:</b> The first Evening Result was due by 10:00 AM the following day (Phnom Penh time). '+h(ui.policyVersion!=='next-day-10am-20261104'?'The updated deadline rule is not yet active on Google Apps Script.':latePmHint(report)||'Management has authorized a late submission.')+'</div>':'')+
  '<div id="salesDailyAttention" aria-live="polite"></div>'+
  '<section class="space-y-3"><div class="flex flex-wrap justify-between items-center gap-2">'+
@@ -667,7 +667,7 @@ function renderSalesHome(){
  '<div class="grid gap-3">'+(report.tasks||[]).map((t,i)=>pmTask(t,i,pmLocked)).join('')+'</div>'+ additionalEditor(pmLocked)+
  (!pmLocked?'<div class="flex flex-wrap gap-2"><button onclick="saveSalesDailyEvening(false)" class="'+lightButton+'">Save PM Draft</button>'+
  '<button onclick="saveSalesDailyEvening(true)" '+(firstPmLocked(report)?'disabled title="Ask management to allow a late submission" ':'')+'class="'+actionButton+'">Submit Evening Result</button></div>':
- '<div class="flex items-center flex-wrap gap-2"><p class="text-xs text-green-700">Evening results submitted. Manager can review and request corrections.</p><button onclick="requestSalesDailyEdit(\'PM\')" class="'+lightButton+'">Request Evening Edit</button></div>')+'</section>':'')+
+ '<div class="flex items-center flex-wrap gap-2"><p class="text-xs text-green-700">Evening results submitted. Request an edit if you need to make a correction.</p><button onclick="requestSalesDailyEdit(\'PM\')" class="'+lightButton+'">Request Evening Edit</button></div>')+'</section>':'')+
  (report?.editRequests?.length?'<div class="rounded-xl border bg-white p-3"><b class="text-sm">Edit Requests</b>'+report.editRequests.map(x=>'<p class="text-xs mt-2">'+h(x.section)+' · '+h(x.status)+' · '+h(x.reason)+(x.decisionNote?' · '+h(x.decisionNote):'')+'</p>').join('')+'</div>':'')+
  '<div data-daily-weekly>'+weeklyPanel()+'</div>'+'<section class="rounded-2xl border bg-white p-4"><div class="flex justify-between gap-2 items-center"><div><b class="text-sm">Recorded activity in the app</b><p class="text-xs text-gray-500 mt-1">CRM follow-ups, Showroom/Online events and order activity. These do not automatically count as completed tasks.</p></div>'+
  '<button onclick="showDailyActivitySuggestions()" class="'+lightButton+'">View Today’s Activity</button></div><div id="dailyActivitySuggestions" class="mt-3"></div></section></div>';
@@ -693,7 +693,7 @@ async function renderManager(){
  '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">'+[
   ['Reports',reports.length],['Morning Plans Submitted',count('amStatus','Submitted')],
   ['Evening Results Submitted',count('pmStatus','Submitted')],
-  ['PM Overdue',reports.filter(isOverdue).length],['PM Submitted Late',reports.filter(isLate).length],['Awaiting Manager Review',reports.filter(r=>managerReviewStatus(r)==='Awaiting Manager Review').length],['Manager Reviewed',count('reviewStatus','Reviewed')]
+  ['PM Overdue',reports.filter(isOverdue).length],['PM Submitted Late',reports.filter(isLate).length],['Manager Reviewed',count('reviewStatus','Reviewed')]
  ].map(([n,v])=>'<div class="bg-white border rounded-2xl p-4"><div class="text-[10px] font-bold uppercase text-gray-500">'+n+'</div><div class="font-black text-2xl mt-2">'+v+'</div></div>').join('')+'</div>'+
  '<div data-daily-weekly>'+weeklyPanel()+'</div>'+compliancePanel+'<section class="bg-white border rounded-2xl overflow-hidden">'+
  '<div class="p-4 border-b font-bold text-sm">Daily Reports · '+reports.length+'</div>'+
@@ -745,7 +745,7 @@ window.openDailyManagerReport=(id,selectedReport)=>{
        '<div class="text-[10px]">'+h(meta(after))+'</div></div></div>';
  }).join('');
  const amReviewAction=r.amRevisionPending?
-  '<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs"><b>Morning Plan amendment — management recheck required</b>'+
+  '<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs"><b>Morning Plan amendment — available for manager recheck</b>'+
   '<p class="mt-1">Morning Plan was revised after Evening Results were submitted. Original PM outcomes, submission and manager review remain intact.</p>'+
   '<p class="mt-1">Reason: '+h(r.amRevision?.reason||'Approved correction')+' · '+Number(r.amRevision?.changedCount||0)+' task(s) corrected</p>'+
   amChanges+
@@ -802,7 +802,7 @@ window.submitDailyManagerReview=async(id,decision)=>{
  if(managerReviewSaving)return;
  const report=ui.reports.find(r=>String(r.id)===String(id))||cachedDailyReport(id,'','',300000);
  if(!review()||!report||report.pmStatus!=='Submitted'||report.reviewStatus==='Reviewed')
-  return toast('This report is not awaiting manager review. Refresh before taking action.',true);
+  return toast('This report is not available for review. Refresh before taking action.',true);
  const comment=elem('dailyManagerComment')?.value||'';
  if(decision==='Changes Requested'&&!comment.trim())return toast('Add a reason for the requested changes.',true);
  managerReviewSaving=true;
@@ -1009,7 +1009,7 @@ window.allowSalesDailyLatePm=async(id,date)=>{
  }catch(err){toast(err.message||'Could not authorize late submission',true)}
 };
 
-// Unified Approvals can inspect recent TEAM reviews through the existing
+// Unified Approvals can inspect recent team edit requests through the existing
 // authenticated Google Sheet relay. No Daily Plan data is copied to Supabase.
 const dailyApprovalCache={userId:null,at:0,data:null,promise:null,revision:0};
 window.invalidateSalesDailyApprovals=()=>{
@@ -1039,16 +1039,7 @@ window.getSalesDailyApprovalQueue=async()=>{
        salesperson:r.salesperson||'Sales',request_id:String(x.id),section:x.section||'',
        reason:x.reason||'',requested_at:x.requestedAt||x.createdAt||r.pmSubmittedAt||r.amSubmittedAt||r.date
      }));
-     if(r.amRevisionPending)rows.push({
-       id:'daily-am-revision:'+String(r.id),kind:'am_revision',report_id:String(r.id),
-       date:r.date,userId:String(r.userId||''),salesperson:r.salesperson||'Sales',
-       reason:r.amRevision?.reason||'Morning Plan revised after Evening Result',
-       requested_at:r.amRevision?.at||r.pmSubmittedAt||r.date
-     });
-     if(r.pmStatus==='Submitted'&&!['Reviewed','Changes Requested'].includes(r.reviewStatus))
-       rows.push({id:'daily-review:'+String(r.id),kind:'review',
-         report_id:String(r.id),date:r.date,userId:String(r.userId||''),salesperson:r.salesperson||'Sales',
-         requested_at:r.pmSubmittedAt||r.date});
+
    });
    // A user may sign out while Google Sheets is responding. Never cache or
    // surface the old account's review queue under the next account.
@@ -1082,7 +1073,7 @@ window.openSalesDailyApprovalItem=async(reportId,reportDate,personId)=>{
   if(!found){
    closeModal();
    window.invalidateSalesDailyApprovals?.();
-   return toast('This report is unavailable in your team or may have been deleted. The review list will refresh.',true);
+   return toast('This report is unavailable in your team or may have been deleted. The approvals list will refresh.',true);
   }
   rememberDailyReports([found]);
   window.openDailyManagerReport(String(reportId),found);

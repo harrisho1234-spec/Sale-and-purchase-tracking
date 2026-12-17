@@ -104,7 +104,7 @@ function managerTeamReview(){
   key:'sales:'+r.sourceId,department:'Sales',name:r.staffName||'Sales staff',personId:r.staffId,
   date:r.workDate,am:r.morningDone,pm:r.eveningDone,review:r.reviewStatus||'',tasks:r.results||[],source:'sales'
  })),...project.filter(r=>matches(r.date,r.userId)).map(r=>({
-  key:'project:'+r.id,department:'Project',name:managerName(r.userId),personId:r.userId,
+  key:'project:'+r.id,reportId:r.id,department:'Project',name:managerName(r.userId),personId:r.userId,
   date:r.date,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',
   review:r.pmStatus==='Submitted'?(r.reviewStatus||'Not Reviewed'):(r.amReviewStatus||'Pending Review'),tasks:(r.taskIds||[]).map(id=>({title:taskById(id)?.title||'Archived task'})),source:'project'
  }))].sort((a,b)=>b.date.localeCompare(a.date)||a.department.localeCompare(b.department)||a.name.localeCompare(b.name));
@@ -112,7 +112,7 @@ function managerTeamReview(){
  const last7=recentDate.toISOString().slice(0,10);
  const allRecent=[...sales.filter(r=>r.workDate>=last7&&r.workDate<=recentEnd).map(r=>({date:r.workDate,personId:r.staffId,am:r.morningDone,pm:r.eveningDone,department:'Sales'})),
   ...project.filter(r=>r.date>=last7&&r.date<=recentEnd).map(r=>({date:r.date,personId:r.userId,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',department:'Project'}))];
- const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late','—'],['Awaiting manager review',daily.filter(x=>x.pm&&x.review!=='Reviewed').length],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
+ const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late','—'],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
  const employees=[...new Map([...sales.map(r=>({id:r.staffId,name:r.staffName,department:'Sales'})),
  ...S.staff.filter(x=>x.department==='Project'&&allowedDepartment('Project'))].filter(x=>x.id).map(x=>[x.department+'|'+x.id,x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
  const staffStats=employees.map(e=>{
@@ -142,7 +142,7 @@ function managerTeamReview(){
  '<div class="border bg-white rounded-xl overflow-hidden"><div class="p-4 border-b flex justify-between items-center"><h3 class="font-bold text-sm">Daily Reports · '+daily.length+'</h3><span class="text-xs text-gray-500">Page '+page+' of '+Math.max(1,Math.ceil(daily.length/pagerSize))+'</span></div>'+
  (shown.length?shown.map(r=>'<div class="p-4 border-b flex justify-between items-center gap-3 flex-wrap"><div><b class="text-sm">'+h(r.name)+'</b><p class="text-xs text-gray-500">'+h(r.date)+' · '+h(r.department)+' · '+r.tasks.length+' tasks</p>'+
  '<p class="text-xs">AM: '+(r.am?'Submitted':'Not submitted')+' · PM: '+(r.pm?'Submitted':'Pending')+'</p></div>'+
- '<button class="'+btn+'" onclick="'+(r.source==='sales'?'companyDailyOpenSalesReview()':'companyDailyTab(&quot;Approvals&quot;)')+'">'+(r.source==='sales'?'View Sales Plan & Result':'Review Project Plan')+'</button></div>').join(''):'<p class="p-4 text-sm text-gray-500">No reports found in the selected dates.</p>')+
+ '<button class="'+btn+'" onclick="'+(r.source==='sales'?'companyDailyOpenSalesReview()':'companyDailyViewProjectReport(this.dataset.reportId)')+'" data-report-id="'+h(r.reportId||'')+'">'+(r.source==='sales'?'View Sales Plan & Result':'View Project Plan & Result')+'</button></div>').join(''):'<p class="p-4 text-sm text-gray-500">No reports found in the selected dates.</p>')+
  '<div class="p-3 flex justify-between"><button class="'+btn+'" '+(page===1?'disabled':'')+' onclick="companyTeamReviewPage(-1)">Previous</button><button class="'+btn+'" '+(page*pagerSize>=daily.length?'disabled':'')+' onclick="companyTeamReviewPage(1)">Next</button></div></div>'+
  '</section>';
 }
@@ -182,8 +182,8 @@ function daily(){
  (projectMode()?'<div class="flex flex-wrap items-center gap-2"><button type="button" class="'+btn+'" onclick="companyDailyOpenTask()">+ Add New Task</button><input type="search" id="companyDailyTaskFinder" class="border rounded-lg p-2 text-sm flex-1 min-w-[180px]" placeholder="Find an existing task" oninput="companyProjectFilterAMTasks(this.value)"></div>':'')+
  (projectMode()?(window.dailyTaskManagerButton?.('project')||''):'')+
  '<div id="companyDailyAMTaskList" class="grid gap-2">'+((submitted&&projectMode()?extraItems:my).length?(submitted&&projectMode()?extraItems:my).map(t=>'<label data-am-task-card data-search="'+h((t.title+' '+t.category+' '+(t.relatedRef||'')).toLowerCase())+'" class="flex gap-3 items-start rounded-lg border p-3 text-sm"><input type="checkbox" class="mt-1" data-company-am value="'+h(t.id)+'" '+(chosen.includes(t.id)?'checked':'')+' '+(submitted&&!approvedEdit?'disabled':'')+'><span><b>'+h(t.title)+'</b><small class="block text-gray-500">'+h(t.category)+' · '+h(t.department)+' · '+h(t.priority)+(projectMode()&&submitted&&chosen.includes(t.id)?' · '+(originalIds.has(t.id)?'Original':'Additional'):'')+'</small>'+(projectMode()?'<small class="block text-gray-400 text-[10px]">Task record '+h(String(t.id||'').slice(0,8))+'</small>':'')+'</span></label>').join(''):'<p class="text-sm text-gray-500">No approved tasks assigned. Create a task or request work support first.</p>')+'</div>'+(projectMode()&&submitted?'</details>':'')+
- (!submitted?'<button type="button" class="'+solid+'" onclick="companyDailySubmitAM()">'+(projectMode()?'Submit Morning Plan for Review':'Submit Morning Plan')+'</button>':'<p class="text-xs text-green-700">Morning Plan submitted · '+chosen.length+' tasks linked</p>')+
- (projectMode()&&submitted?'<div class="flex flex-wrap gap-2 items-center text-xs"><span class="px-3 py-2 rounded-lg bg-amber-50"><b>Manager AM review:</b> '+h(report.amReviewStatus||'Pending Review')+'</span>'+
+ (!submitted?'<button type="button" class="'+solid+'" onclick="companyDailySubmitAM()">Submit Morning Plan</button>':'<p class="text-xs text-green-700">Morning Plan submitted · '+chosen.length+' tasks linked</p>')+
+ (projectMode()&&submitted?'<div class="flex flex-wrap gap-2 items-center text-xs"><span class="px-3 py-2 rounded-lg bg-amber-50"><b>Manager AM review:</b> '+h(!report.amReviewStatus||report.amReviewStatus==='Pending Review'?'Not reviewed (optional)':report.amReviewStatus)+'</span>'+
  (report.amManagerComment?'<span class="text-amber-800">Manager: '+h(report.amManagerComment)+'</span>':'')+
  (approvedEdit?'<button type="button" class="'+solid+'" onclick="companyProjectSaveAMEdit()">Save Approved Morning Plan Changes</button>':
  report.pmStatus==='Submitted'?'':
@@ -199,13 +199,13 @@ function daily(){
     '<input name="reason" required maxlength="350" class="border rounded-lg p-2 w-full text-sm" placeholder="Why was this work added?"><button class="'+solid+'" type="submit">Add and record revision</button></form></details>':'')
  :'')+'</section>'+
  (submitted?'<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap gap-2 items-center justify-between"><h3 class="font-bold">'+(projectMode()?'Evening Result · Planned vs Actual':'Company Shared-Work Evening Result')+'</h3>'+(projectMode()&&report.pmStatus==='Submitted'?'<div class="flex flex-wrap gap-2"><button type="button" class="'+btn+'" onclick="companyProjectDailyShare(\'PM\')">One-Image Evening Share</button><button type="button" class="'+btn+'" onclick="companyProjectDailyShare(\'PM\',\'detailed\')">Detailed / PDF</button></div>':'')+'</div>'+
- (report.pmStatus==='Submitted'&&report.reviewStatus!=='Changes Requested'?'<p class="text-xs text-green-700">Evening Result submitted. Awaiting manager review.</p>'+
+ (report.pmStatus==='Submitted'&&report.reviewStatus!=='Changes Requested'?'<p class="text-xs text-green-700">Evening Result submitted.</p>'+
  (report.results||[]).map(x=>'<div class="rounded-lg border p-3 text-sm"><b>'+h(taskById(x.id)?.title||'Task')+'</b><p>'+h(x.status)+' — '+h(x.result)+'</p><small>'+h(x.nextStep)+'</small></div>').join(''):
  '<div class="grid gap-3">'+chosen.map((id,i)=>'<div data-company-pm="'+h(id)+'" class="rounded-lg border p-3 space-y-2"><b class="text-sm">'+(i+1)+'. '+h(taskById(id)?.title||'Task')+'</b>'+
  '<select data-pm="status" class="w-full border rounded-lg px-3 py-2 text-sm">'+['Completed','Partially Completed','Pending',...(projectMode()?['Waiting on Others']:[]),'Rescheduled','Cancelled'].map(v=>'<option>'+v+'</option>').join('')+'</select>'+
  '<textarea data-pm="result" class="w-full border rounded-lg px-3 py-2 text-sm" rows="2" placeholder="What was actually completed?"></textarea>'+
  '<input data-pm="nextStep" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Next action / blocker (optional)">'+
- (projectMode()?'<div class="grid sm:grid-cols-3 gap-2"><select data-pm="dependencyParty" class="border rounded-lg p-2 text-sm">'+['','Customer','Sales','Stock','Technician','Supplier','Contractor','Designer','Other'].map(v=>'<option value="'+h(v)+'">'+h(v||'No dependency')+'</option>').join('')+'</select><input data-pm="reason" maxlength="350" class="border rounded-lg p-2 text-sm" placeholder="Reason for waiting / delay"><label class="text-xs">Next follow-up date<input data-pm="nextDate" type="date" class="border rounded-lg p-2 text-sm w-full"></label></div>':'')+'</div>').join('')+'</div><button class="'+solid+'" onclick="companyDailySubmitPM()">'+(projectMode()?'Submit Evening Result for Review':'Submit Evening Result')+'</button>')+
+ (projectMode()?'<div class="grid sm:grid-cols-3 gap-2"><select data-pm="dependencyParty" class="border rounded-lg p-2 text-sm">'+['','Customer','Sales','Stock','Technician','Supplier','Contractor','Designer','Other'].map(v=>'<option value="'+h(v)+'">'+h(v||'No dependency')+'</option>').join('')+'</select><input data-pm="reason" maxlength="350" class="border rounded-lg p-2 text-sm" placeholder="Reason for waiting / delay"><label class="text-xs">Next follow-up date<input data-pm="nextDate" type="date" class="border rounded-lg p-2 text-sm w-full"></label></div>':'')+'</div>').join('')+'</div><button class="'+solid+'" onclick="companyDailySubmitPM()">Submit Evening Result</button>')+
  (report.comment?'<p class="text-sm bg-amber-50 p-3 rounded-lg"><b>Manager note: </b>'+h(report.comment)+'</p>':'')+'</section>':'')+
  '<section class="rounded-xl border bg-white p-4"><h3 class="font-bold mb-2">'+(projectMode()?'My Project To-Do':'New Company Support Tasks')+'</h3>'+my.filter(t=>!['Completed','Cancelled'].includes(t.status)).map(t=>'<div class="border-b py-2 text-sm flex flex-wrap justify-between gap-2"><span>'+h(t.title)+' <small class="text-gray-500">'+h(t.status)+'</small></span><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Update</button></div>').join('')+'</section>';
 }
@@ -381,32 +381,47 @@ function requests(){
  (list.length?list.map(t=>'<div class="border rounded-xl p-3 space-y-2"><b>'+h(t.title)+'</b><div class="text-xs text-gray-500">From '+h(t.requester)+' → '+h(t.department)+' / '+h(t.assignee)+' · '+h(t.priority)+'</div><p class="text-sm">'+h(t.description)+'</p>'+
  (S.actor?.allDepartments||S.actor?.canReview&&t.department===S.actor.department?'<div class="flex gap-2"><button class="'+solid+'" onclick="companyDailyDecide(\''+h(t.id)+'\',\'Approve\')">Approve Assignment</button><button class="'+btn+'" onclick="companyDailyDecide(\''+h(t.id)+'\',\'Reject\')">Reject</button></div>':'<small class="text-amber-700">Awaiting receiving department approval</small>')+'</div>').join(''):'<p class="text-sm text-gray-500">No pending support requests.</p>')+'</section>';
 }
+function canReviewProjectReport(r){
+ return !!r&&(S.actor?.canReview||S.actor?.allDepartments)&&r.department==='Project'&&allowedDepartment('Project')&&(S.actor.allDepartments||S.actor.department==='Project');
+}
+function projectEditActions(r){
+ return (r.amEditRequests||[]).filter(x=>x.status==='Pending').map(x=>
+  '<div class="mt-2 rounded-lg bg-amber-50 p-3 text-xs"><b>Morning Plan edit request</b> · '+h(x.reason)+
+  '<div class="flex gap-2 mt-2"><button class="'+solid+'" onclick="companyProjectDecideAMEdit(\''+h(r.id)+'\',\''+h(x.id)+'\',\'Approved\')">Approve Edit</button><button class="'+btn+'" onclick="companyProjectDecideAMEdit(\''+h(r.id)+'\',\''+h(x.id)+'\',\'Rejected\')">Reject</button></div></div>').join('');
+}
 function projectApprovals(){
  if(!(S.actor?.canReview||S.actor?.allDepartments))return '<p>Manager/Admin approval access required.</p>';
- const permitted=r=>r.department==='Project'&&allowedDepartment('Project')&&(S.actor.allDepartments||S.actor.department==='Project');
- const original=window.LICompanyDailyLegacy?.authorized?.()||{};
- const shortcuts=original.sales&&allowedDepartment('Sales')?'<button class="'+btn+'" onclick="companyDailyOpenSalesReview()">Review Sales Daily Plans</button>':'';
-  const projects=S.daily.filter(permitted).sort((a,b)=>b.date.localeCompare(a.date));
- const pending=projects.filter(r=>
-  r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review')||
-  r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'||
-  (r.amEditRequests||[]).some(x=>x.status==='Pending'));
- const staffName=r=>h(S.staff.find(x=>String(x.id)===String(r.userId))?.name||'Project staff');
- const actions=r=>{
-  const request=(r.amEditRequests||[]).filter(x=>x.status==='Pending').map(x=>
-   '<div class="mt-2 rounded-lg bg-amber-50 p-3 text-xs"><b>AM edit request</b> · '+h(x.reason)+
-   '<div class="flex gap-2 mt-2"><button class="'+solid+'" onclick="companyProjectDecideAMEdit(\''+h(r.id)+'\',\''+h(x.id)+'\',\'Approved\')">Approve Edit</button><button class="'+btn+'" onclick="companyProjectDecideAMEdit(\''+h(r.id)+'\',\''+h(x.id)+'\',\'Rejected\')">Reject</button></div></div>').join('');
-  return (r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review')?
-   '<div class="flex gap-2 flex-wrap mt-2"><button class="'+solid+'" onclick="companyProjectReviewAM(\''+h(r.id)+'\',\'Reviewed\')">Review Morning Plan</button><button class="'+btn+'" onclick="companyProjectReviewAM(\''+h(r.id)+'\',\'Changes Requested\')">Request Morning Changes</button></div>':'')+
-   (r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'?'<div class="flex gap-2 flex-wrap mt-2"><button class="'+solid+'" onclick="companyProjectReviewPM(\''+h(r.id)+'\',\'Reviewed\')">Review Evening Result</button><button class="'+btn+'" onclick="companyProjectReviewPM(\''+h(r.id)+'\',\'Changes Requested\')">Request Evening Changes</button></div>':'')+
-   (r.amStatus==='Submitted'&&r.pmStatus!=='Submitted'&&!r.latePmAllowed&&Date.now()>projectDue(r.date)?
-     '<button class="'+btn+' mt-2" onclick="companyDailyAllowLate(\''+h(r.id)+'\')">Allow Late Evening Result</button>':'')+request;
- };
- return '<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex flex-wrap justify-between gap-3"><div><h3 class="font-bold">Daily Reviews & Approvals</h3><p class="text-xs text-gray-500">Morning Plan review, Evening Result review and edit requests · Manager/Admin/Super Admin · Project records below</p></div><b class="text-sm">'+pending.length+' Project items needing attention</b></div>'+(shortcuts?'<div class="flex gap-2 flex-wrap">'+shortcuts+'</div>':'')+
- (projects.length?projects.slice(0,100).map(r=>'<div class="rounded-lg border p-3"><b class="text-sm">'+h(r.date)+' · '+staffName(r)+'</b><p class="text-xs text-gray-500">Morning: '+h(r.amReviewStatus||'Pending Review')+' · Evening: '+h(r.pmStatus==='Submitted'?r.reviewStatus:'Not Submitted')+' · '+(r.taskIds||[]).length+' tasks</p>'+
- '<p class="text-xs mt-1">'+(r.taskIds||[]).map(id=>h(taskById(id)?.title||'Task')).join(' · ')+'</p>'+actions(r)+'</div>').join(''):
- '<p class="text-sm text-gray-500">No Project Daily Plans available for review.</p>')+'</section>';
+ const pending=S.daily.filter(r=>canReviewProjectReport(r)&&String(r.userId)!==String(S.actor.id)&&
+  (r.amEditRequests||[]).some(x=>x.status==='Pending')).sort((a,b)=>b.date.localeCompare(a.date));
+ return '<section class="rounded-xl border bg-white p-4 space-y-3"><h3 class="font-bold">Project Daily Edit Requests</h3>'+
+ '<p class="text-xs text-gray-500">Routine submissions stay in Team Daily Review. Only requested edits appear here.</p>'+
+ (pending.length?pending.map(r=>'<div class="rounded-lg border p-3"><b class="text-sm">'+h(r.date)+' · '+h(S.staff.find(x=>String(x.id)===String(r.userId))?.name||'Project staff')+'</b>'+
+  '<button class="'+btn+' ml-2" onclick="companyDailyViewProjectReport(this.dataset.reportId)" data-report-id="'+h(r.id)+'">View Plan &amp; Result</button>'+projectEditActions(r)+'</div>').join(''):
+ '<p class="text-sm text-gray-500">No pending Project Daily edit requests.</p>')+'</section>';
 }
+window.companyDailyViewProjectReport=id=>{
+ const r=S.daily.find(x=>String(x.id)===String(id));
+ if(!canReviewProjectReport(r))return say('This Project report is unavailable for your department.',true);
+ const self=String(r.userId)===String(S.actor.id);
+ const results=new Map((r.results||[]).map(x=>[String(x.id),x]));
+ const tasks=[...new Set([...(r.taskIds||[]),...(r.results||[]).map(x=>x.id)].map(String))];
+ const details=tasks.map(id=>{
+  const result=results.get(id);
+  return '<div class="rounded-lg border p-3 text-xs"><b>'+h(taskById(id)?.title||'Archived task')+'</b>'+
+   (result?'<div class="mt-1">'+h(result.status)+' · '+h(result.result)+'</div><div>'+h(result.nextStep||'')+'</div>':'')+'</div>';
+ }).join('');
+ const actionButton=(fn,status,label)=>'<button class="'+btn+'" onclick="'+fn+'(this.dataset.reportId,\''+status+'\')" data-report-id="'+h(r.id)+'">'+label+'</button>';
+ const controls=self?'': '<div class="flex flex-wrap gap-2">'+
+   (r.amStatus==='Submitted'&&r.amReviewStatus!=='Reviewed'?actionButton('companyProjectReviewAM','Reviewed','Mark Morning Plan Reviewed')+actionButton('companyProjectReviewAM','Changes Requested','Request Morning Changes'):'')+
+   (r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'?actionButton('companyProjectReviewPM','Reviewed','Mark Evening Result Reviewed')+actionButton('companyProjectReviewPM','Changes Requested','Request Evening Changes'):'')+
+   (r.amStatus==='Submitted'&&r.pmStatus!=='Submitted'&&!r.latePmAllowed&&Date.now()>projectDue(r.date)?
+     '<button class="'+btn+'" onclick="companyDailyAllowLate(this.dataset.reportId)" data-report-id="'+h(r.id)+'">Allow Late Evening Result</button>':'')+'</div>';
+ openModal('Project Plan & Result · '+h(r.date),'<div class="space-y-3"><p class="text-xs">Morning: '+h(r.amStatus)+' · Evening: '+h(r.pmStatus)+'</p>'+
+  (r.amManagerComment?'<p class="text-xs">Morning feedback: '+h(r.amManagerComment)+'</p>':'')+
+  (r.comment?'<p class="text-xs">Evening feedback: '+h(r.comment)+'</p>':'')+details+
+   (self?'':projectEditActions(r))+controls+'</div>');
+};
+
 function reports(){
  if(!S.actor?.canReview)return '<p>Department reports require manager access.</p>';
  const filters=['All','Sales','Project','Stock','Product Assistant'];
@@ -688,29 +703,29 @@ window.companyProjectRequestAMEdit=async()=>{
  const r=current();if(!projectMode()||!r||r.amStatus!=='Submitted')return;
  const reason=prompt('Why do you need to edit the submitted Morning Plan?');
  if(reason===null)return;if(!reason.trim())return say('Enter the reason for requesting an edit',true);
- try{await api('company_project_request_am_edit',{id:r.id,reason:reason.trim()});say('Morning Plan edit request sent to management');await load()}catch(e){say(e.message,true)}
+ try{await api('company_project_request_am_edit',{id:r.id,reason:reason.trim()});say('Morning Plan edit request sent to management');await load();window.refreshApprovalNotifications?.()}catch(e){say(e.message,true)}
 };
 window.companyProjectSaveAMEdit=async()=>{
  const r=current();if(!r)return;
  const taskIds=[...root().querySelectorAll('[data-company-am]:checked')].map(x=>x.value);
  if(!taskIds.length)return say('Choose at least one task',true);
  if(!confirm('Save the manager-approved edit to this Morning Plan? Original tasks remain in revision history.'))return;
- try{await api('company_project_save_am_edit',{id:r.id,taskIds});S.selected=[];say('Approved Morning Plan edit saved and sent for re-review');await load()}catch(e){say(e.message,true)}
+ try{await api('company_project_save_am_edit',{id:r.id,taskIds});S.selected=[];say('Approved Morning Plan edit saved');await load()}catch(e){say(e.message,true)}
 };
 window.companyProjectReviewAM=async(id,status)=>{
  if(!confirm(status+' this Project Morning Plan?'))return;
  const comment=prompt('Manager review note (optional)');if(comment===null)return;
- try{await api('company_project_am_review',{id,status,comment});say('Project Morning Plan '+status.toLowerCase());await load()}catch(e){say(e.message,true)}
+ try{await api('company_project_am_review',{id,status,comment});say('Project Morning Plan '+status.toLowerCase());closeModal();await load()}catch(e){say(e.message,true)}
 };
 window.companyProjectDecideAMEdit=async(id,requestId,status)=>{
  if(!confirm(status+' this Morning Plan edit request?'))return;
  const comment=prompt('Decision note (optional)');if(comment===null)return;
- try{await api('company_project_decide_am_edit',{id,requestId,status,comment});say('Edit request '+status.toLowerCase());await load()}catch(e){say(e.message,true)}
+ try{await api('company_project_decide_am_edit',{id,requestId,status,comment});say('Edit request '+status.toLowerCase());closeModal();await load();window.refreshApprovalNotifications?.()}catch(e){say(e.message,true)}
 };
 window.companyProjectReviewPM=async(id,status)=>{
  if(!confirm(status+' this Project Evening Result?'))return;
  const comment=prompt('Manager review note (optional)');if(comment===null)return;
- try{await api('company_review',{id,status,comment});say('Evening Result '+status.toLowerCase());await load()}catch(e){say(e.message,true)}
+ try{await api('company_review',{id,status,comment});say('Evening Result '+status.toLowerCase());closeModal();await load()}catch(e){say(e.message,true)}
 };
 window.companyDailyReview=async id=>{const decision=confirm('Mark this Evening Result as reviewed? Select Cancel to request changes.')?'Reviewed':'Changes Requested';const comment=prompt('Management comment (optional)');if(comment===null)return;try{await api('company_review',{id,status:decision,comment});say('Manager review saved');await load()}catch(e){say(e.message,true)}};
 window.companyDailyFilter=(field,value)=>{if(field==='department')S.reportDepartment=value;if(field==='year')S.reportYear=value;if(field==='quarter')S.reportQuarter=value;if(field==='month')S.reportMonth=value;if(field==='employee')S.reportEmployee=value;render()};
