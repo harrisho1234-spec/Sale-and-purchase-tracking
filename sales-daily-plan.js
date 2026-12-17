@@ -10,12 +10,14 @@ const STATUSES=['Completed','Partially Completed','Pending','Rescheduled','Cance
 const h=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
 const today=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const m=Object.fromEntries(parts.filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return `${m.year}-${m.month}-${m.day}`;};
 const pmDeadline=(date)=>{const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)+'T10:00:00+07:00';};
-const isOverdue=r=>initialPmMissing(r)&&Date.now()>Date.parse(r.pmDeadline||pmDeadline(r.date));
-const isLate=r=>r?.pmStatus==='Submitted'&&!!r.pmSubmittedAt&&Date.parse(r.pmSubmittedAt)>Date.parse(r.pmDeadline||pmDeadline(r.date));
+const deadlineFor=r=>r?.pmDeadlineMode?(r.pmDeadline||null):r?.date?(r.pmDeadline||pmDeadline(r.date)):null;
+const supportedDeadlinePolicy=v=>['next-day-10am-20261104','next-working-day-10am-v1'].includes(v);
+const isOverdue=r=>initialPmMissing(r)&&Date.now()>Date.parse(deadlineFor(r));
+const isLate=r=>r?.pmStatus==='Submitted'&&!!r.pmSubmittedAt&&Date.parse(r.pmSubmittedAt)>Date.parse(deadlineFor(r));
 const initialPmMissing=r=>r?.amStatus==='Submitted'&&r?.pmStatus!=='Submitted'&&r?.reviewStatus!=='Changes Requested'&&!(r?.editRequests||[]).some(x=>x.section==='PM'&&x.status==='Approved');
 const unfinishedTask=t=>['Pending','Partially Completed','Rescheduled'].includes(t?.status);
-const firstPmLocked=r=>ui.policyVersion==='next-day-10am-20261104'&&r&&initialPmMissing(r)&&isOverdue(r)&&!r.lateSubmissionAllowed;
-function latePmHint(r){return firstPmLocked(r)?'The 10:00 AM next-day deadline has passed. Save your draft and ask your Manager/Admin to allow a late submission.':''}
+const firstPmLocked=r=>supportedDeadlinePolicy(ui.policyVersion)&&r&&initialPmMissing(r)&&isOverdue(r)&&!r.lateSubmissionAllowed;
+function latePmHint(r){return firstPmLocked(r)?'Your 10:00 AM deadline has passed. Save your draft and ask your Manager/Admin to allow a late submission.':''}
 const backDays=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-n);return x.toISOString().slice(0,10)};
 const can=(key,roles)=>typeof window.hasAppPermission==='function'?!!window.hasAppPermission(key):roles.includes(state?.profile?.role||'');
 const sales=()=>state?.profile?.role==='sales'&&can('sales_daily.plan_own',['sales']);
@@ -649,7 +651,11 @@ function renderSalesHome(){
  '<span class="rounded-lg bg-gray-100 px-3 py-2 text-xs">Manager review: <b>'+h(report?managerReviewStatus(report):'Not Ready (PM not submitted)')+'</b></span></div></div>'+
  (report?.managerComment?'<div class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs"><b>Manager note:</b> '+h(report.managerComment)+'</div>':'')+
  (report?.amRevisionPending?'<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><b>Morning Plan amended after Evening Result.</b> Original PM and manager review remain unchanged. Available in Team Daily Review.</div>':'')+
- (isOverdue(report)?'<div class="rounded-xl border border-red-200 bg-red-50 text-red-800 p-3 text-sm"><b>Overdue Evening Result:</b> The first Evening Result was due by 10:00 AM the following day (Phnom Penh time). '+h(ui.policyVersion!=='next-day-10am-20261104'?'The updated deadline rule is not yet active on Google Apps Script.':latePmHint(report)||'Management has authorized a late submission.')+'</div>':'')+
+ (initialPmMissing(report)&&report.pmDeadlineMode?'<div class="rounded-xl border bg-white p-3 text-xs">'+(deadlineFor(report)?
+  '<b>Evening Result deadline:</b> 10:00 AM on '+h(deadlineFor(report).slice(0,10))+' (Phnom Penh)'+
+  (report.pmDeadlineMode==='schedule_unconfigured'?' · Work calendar not configured; existing deadline applies.':''):
+  '<b>Working day not confirmed.</b> You can still submit your result. A late flag will not be applied without a confirmed deadline.')+'</div>':'')+
+ (isOverdue(report)?'<div class="rounded-xl border border-red-200 bg-red-50 text-red-800 p-3 text-sm"><b>Overdue Evening Result:</b> The first Evening Result was due by 10:00 AM on '+h(deadlineFor(report)?.slice(0,10))+' (Phnom Penh time). '+h(!supportedDeadlinePolicy(ui.policyVersion)?'The updated deadline rule is not yet active on Google Apps Script.':latePmHint(report)||'Management has authorized a late submission.')+'</div>':'')+
  '<div id="salesDailyAttention" aria-live="polite"></div>'+
  '<section class="space-y-3"><div class="flex flex-wrap justify-between items-center gap-2">'+
  '<h3 class="font-bold">Morning Plan</h3>'+(amLocked||postPmAmendment?'':'<button type="button" onclick="addSalesDailyTask()" class="'+lightButton+'">+ Add Task</button>')+'</div>'+
@@ -763,9 +769,9 @@ window.openDailyManagerReport=(id,selectedReport)=>{
  '<p class="text-[11px] text-gray-500">Manager review and task completion are separate. A reviewed report can still contain unfinished tasks.</p>'+
  (initialPmMissing(r)?
   '<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs"><b>Evening Result not submitted</b>'+
-  '<p class="mt-1">Due by 10:00 AM on '+h(backDays(r.date,-1))+' (Phnom Penh time). '+(isOverdue(r)?'This submission is overdue.':'The deadline has not passed yet.')+'</p>'+
+  '<p class="mt-1">'+(deadlineFor(r)?'Due by 10:00 AM on '+h(deadlineFor(r).slice(0,10))+' (Phnom Penh time). '+(isOverdue(r)?'This submission is overdue.':'The deadline has not passed yet.'):'Working day not confirmed. No late flag is applied.')+'</p>'+
   (r.lateSubmissionAllowed?'<p class="font-semibold text-green-800 mt-2">Late submission authorized. Awaiting the salesperson.</p>':
-   isOverdue(r)&&ui.policyVersion==='next-day-10am-20261104'?
+   isOverdue(r)&&supportedDeadlinePolicy(ui.policyVersion)?
     '<button type="button" class="'+actionButton+' mt-2" onclick="allowSalesDailyLatePm(\''+h(r.id)+'\',\''+h(r.date)+'\')">Allow Late Evening Result</button>':'')+
   '</div>':'')+
  groupedDailyManagerExtras(r.additionalActivities||[])+
@@ -927,10 +933,11 @@ window.getSalesDailyAttention=async()=>{
   const missing=[],unfinished=[];
   (res.reports||[]).forEach(r=>{
    if(sales()&&String(r.userId)!==id)return; // Never show other salespeople's alerts.
-   if(initialPmMissing(r)&&r.date<current){
+   const deadline=deadlineFor(r);
+   if(initialPmMissing(r)&&r.date<current&&deadline&&deadline.slice(0,10)<=current){
     missing.push({id:String(r.id),date:r.date,userId:String(r.userId||''),
      salesperson:r.salesperson||'Sales',lateSubmissionAllowed:!!r.lateSubmissionAllowed,
-     overdue:isOverdue(r),deadline:r.pmDeadline||pmDeadline(r.date)});
+     overdue:isOverdue(r),deadline});
    }
    if(sales()&&String(r.userId)===id&&r.pmStatus==='Submitted'){
     (r.tasks||[]).filter(unfinishedTask).forEach(t=>unfinished.push({
@@ -954,13 +961,13 @@ function dailyAttentionPanel(info){
  if(!info?.count)return '';
  if(review()){
   return '<div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><b>'+info.missingCount+' missing Evening Result'+(info.missingCount===1?'':'s')+'</b>'+
-   '<p class="text-xs text-amber-900 mt-1">Only staff who submitted a Morning Plan are included. Each Evening Result was due by 10:00 AM the following day.</p>'+
+   '<p class="text-xs text-amber-900 mt-1">Only staff with a submitted Morning Plan and a deadline due today or earlier are included.</p>'+
    '<div class="grid gap-2 mt-3">'+info.missing.slice(0,20).map(r=>
     '<div class="rounded-lg bg-white border px-3 py-2 flex flex-wrap gap-2 items-center justify-between"><div><b>'+h(r.salesperson)+'</b> · '+h(r.date)+
     ' <span class="text-xs font-semibold '+(r.overdue?'text-red-700':'text-amber-800')+'">'+(r.overdue?'Overdue':'Due today by 10:00 AM')+'</span>'+
     (r.lateSubmissionAllowed?' · Late submission authorized':'')+'</div>'+
     '<div class="flex gap-2"><button type="button" class="'+lightButton+'" onclick="openSalesDailyMissingReport(\''+h(r.id)+'\',\''+h(r.date)+'\',\''+h(r.userId)+'\')">View report</button>'+
-    (r.overdue&&!r.lateSubmissionAllowed&&info.policyVersion==='next-day-10am-20261104'?'<button type="button" class="'+lightButton+'" onclick="allowSalesDailyLatePm(\''+h(r.id)+'\',\''+h(r.date)+'\')">Allow late PM</button>':'')+
+    (r.overdue&&!r.lateSubmissionAllowed&&supportedDeadlinePolicy(info.policyVersion)?'<button type="button" class="'+lightButton+'" onclick="allowSalesDailyLatePm(\''+h(r.id)+'\',\''+h(r.date)+'\')">Allow late PM</button>':'')+
     '</div></div>').join('')+'</div></div>';
  }
  return '<div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><b>Daily Plan reminders</b>'+
@@ -989,7 +996,7 @@ window.openSalesDailyMissingReport=async(id,date,personId)=>{
 };
 window.allowSalesDailyLatePm=async(id,date)=>{
  if(!review())return toast('Management permission required',true);
- if(ui.policyVersion!=='next-day-10am-20261104')return toast('Update the existing Google Apps Script deployment first to enable late PM authorization.',true);
+ if(!supportedDeadlinePolicy(ui.policyVersion))return toast('Update the existing Google Apps Script deployment first to enable late PM authorization.',true);
  const reason=prompt('Reason to allow a late Evening Result for '+date+':');
  if(reason===null)return;
  if(!reason.trim())return toast('Enter a reason for allowing a late submission',true);

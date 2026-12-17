@@ -16,21 +16,27 @@ const managerMode=()=>!!(S.actor&&(S.actor.canReview||S.actor.allDepartments));
 const allowedDepartment=d=>d!=='Marketing'&&(!S.actor?.allDepartments?d===S.actor?.department:(S.managerDepartment==='All'||d===S.managerDepartment));
 const availableDepartments=()=>S.actor?.allDepartments?[...new Set(['Sales','Project','Stock','Product Assistant',...(S.staff||[]).map(x=>x.department),...(S.daily||[]).map(x=>x.department)].filter(x=>x&&x!=='Marketing'))].sort():[S.actor?.department].filter(x=>x&&x!=='Marketing');
 
-function projectDue(date){
- const start=Date.parse(String(date)+'T10:00:00+07:00');
- return Number.isFinite(start)?start+86400000:NaN;
+function projectDeadline(report){
+ if(!report?.date)return null;
+ if(report.pmDeadlineMode)return report.pmDeadline||null;
+ const start=Date.parse(String(report.date)+'T10:00:00+07:00');
+ return Number.isFinite(start)?new Date(start+86400000).toISOString().slice(0,10)+'T10:00:00+07:00':null;
 }
+function projectDue(report){return Date.parse(projectDeadline(report))}
+function projectMissing(report){return report?.amStatus==='Submitted'&&report?.pmStatus!=='Submitted'&&report?.reviewStatus!=='Changes Requested'}
+function projectPastDeadline(report){return projectMissing(report)&&Date.now()>projectDue(report)}
+
 function projectSummary(){
  if(!projectMode())return '';
  const todayDate=today(),me=mine(),report=current();
  const outstanding=me.filter(t=>!['Completed','Cancelled'].includes(t.status));
  const overdue=outstanding.filter(t=>t.dueDate&&t.dueDate<todayDate);
- const deadline=report?.amStatus==='Submitted'&&report?.pmStatus!=='Submitted'&&report?.reviewStatus!=='Changes Requested';
- const late=deadline&&!report?.latePmAllowed&&Date.now()>projectDue(S.date);
+ const deadline=projectDeadline(report),missing=projectMissing(report);
+ const late=projectPastDeadline(report)&&!report?.latePmAllowed;
  return '<div class="grid sm:grid-cols-3 gap-2 mb-3">'+
  '<div class="border rounded-xl bg-white p-3 text-xs">My open To-Do<b class="block text-xl mt-1">'+outstanding.length+'</b></div>'+
  '<div class="border rounded-xl bg-white p-3 text-xs">Overdue To-Do<b class="block text-xl mt-1 '+(overdue.length?'text-red-600':'')+'">'+overdue.length+'</b></div>'+
- '<div class="border rounded-xl p-3 text-xs '+(late?'bg-red-50 border-red-200':'bg-white')+'">Evening Result<b class="block text-sm mt-1">'+(late?'Past 10:00 AM deadline':report?.latePmAllowed?'Late submission approved':report?.pmStatus==='Submitted'?'Submitted':deadline?'Due next day by 10:00 AM':'Awaiting morning plan')+'</b></div></div>'+
+ '<div class="border rounded-xl p-3 text-xs '+(late?'bg-red-50 border-red-200':'bg-white')+'">Evening Result<b class="block text-sm mt-1">'+(late?'Past 10:00 AM deadline':report?.latePmAllowed?'Late submission approved':report?.pmStatus==='Submitted'?'Submitted':missing?(deadline?'Due '+h(deadline.slice(0,10))+' by 10:00 AM'+(report.pmDeadlineMode==='schedule_unconfigured'?' · work calendar not configured':''):'Working day not confirmed'):'Awaiting morning plan')+'</b></div></div>'+
  (overdue.length?'<div class="border border-red-200 bg-red-50 rounded-xl px-3 py-2 text-sm mb-3"><b>Overdue tasks:</b> '+overdue.slice(0,3).map(t=>h(t.title)).join(' · ')+(overdue.length>3?' and '+(overdue.length-3)+' more':'')+'</div>':'');
 }
 function allowed(){return authorizedRoles.has(String(state.profile?.role||''))}
@@ -102,17 +108,17 @@ function managerTeamReview(){
  const matches=(d,uid)=>d>=from&&d<=to&&(!S.reviewPerson||S.reviewPerson==='All'||String(uid)===String(S.reviewPerson));
  const daily=[...sales.filter(r=>matches(r.workDate,r.staffId)).map(r=>({
   key:'sales:'+r.sourceId,department:'Sales',name:r.staffName||'Sales staff',personId:r.staffId,
-  date:r.workDate,am:r.morningDone,pm:r.eveningDone,review:r.reviewStatus||'',tasks:r.results||[],source:'sales'
+  date:r.workDate,am:r.morningDone,pm:r.eveningDone,overdue:r.pmDeadlineMode?r.pmOverdue===true:(r.morningDone&&!r.eveningDone&&r.workDate<today()),review:r.reviewStatus||'',tasks:r.results||[],source:'sales'
  })),...project.filter(r=>matches(r.date,r.userId)).map(r=>({
   key:'project:'+r.id,reportId:r.id,department:'Project',name:managerName(r.userId),personId:r.userId,
-  date:r.date,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',
+  date:r.date,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',overdue:projectPastDeadline(r),
   review:r.pmStatus==='Submitted'?(r.reviewStatus||'Not Reviewed'):(r.amReviewStatus||'Pending Review'),tasks:(r.taskIds||[]).map(id=>({title:taskById(id)?.title||'Archived task'})),source:'project'
  }))].sort((a,b)=>b.date.localeCompare(a.date)||a.department.localeCompare(b.department)||a.name.localeCompare(b.name));
  const recentEnd=to;const recentDate=new Date(recentEnd+'T12:00:00Z');recentDate.setUTCDate(recentDate.getUTCDate()-6);
  const last7=recentDate.toISOString().slice(0,10);
  const allRecent=[...sales.filter(r=>r.workDate>=last7&&r.workDate<=recentEnd).map(r=>({date:r.workDate,personId:r.staffId,am:r.morningDone,pm:r.eveningDone,department:'Sales'})),
   ...project.filter(r=>r.date>=last7&&r.date<=recentEnd).map(r=>({date:r.date,personId:r.userId,am:r.amStatus==='Submitted',pm:r.pmStatus==='Submitted',department:'Project'}))];
- const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.am&&!x.pm&&x.date<today()).length],['PM submitted late','—'],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
+ const stats=[['Reports',daily.length],['Morning plans submitted',daily.filter(x=>x.am).length],['Evening results submitted',daily.filter(x=>x.pm).length],['PM overdue',daily.filter(x=>x.overdue).length],['PM submitted late','—'],['Manager reviewed',daily.filter(x=>x.review==='Reviewed').length]];
  const employees=[...new Map([...sales.map(r=>({id:r.staffId,name:r.staffName,department:'Sales'})),
  ...S.staff.filter(x=>x.department==='Project'&&allowedDepartment('Project'))].filter(x=>x.id).map(x=>[x.department+'|'+x.id,x])).values()].sort((a,b)=>a.name.localeCompare(b.name));
  const staffStats=employees.map(e=>{
@@ -414,9 +420,10 @@ window.companyDailyViewProjectReport=id=>{
  const controls=self?'': '<div class="flex flex-wrap gap-2">'+
    (r.amStatus==='Submitted'&&r.amReviewStatus!=='Reviewed'?actionButton('companyProjectReviewAM','Reviewed','Mark Morning Plan Reviewed')+actionButton('companyProjectReviewAM','Changes Requested','Request Morning Changes'):'')+
    (r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'?actionButton('companyProjectReviewPM','Reviewed','Mark Evening Result Reviewed')+actionButton('companyProjectReviewPM','Changes Requested','Request Evening Changes'):'')+
-   (r.amStatus==='Submitted'&&r.pmStatus!=='Submitted'&&!r.latePmAllowed&&Date.now()>projectDue(r.date)?
+   (projectPastDeadline(r)&&!r.latePmAllowed?
      '<button class="'+btn+'" onclick="companyDailyAllowLate(this.dataset.reportId)" data-report-id="'+h(r.id)+'">Allow Late Evening Result</button>':'')+'</div>';
  openModal('Project Plan & Result · '+h(r.date),'<div class="space-y-3"><p class="text-xs">Morning: '+h(r.amStatus)+' · Evening: '+h(r.pmStatus)+'</p>'+
+  (projectDeadline(r)?'<p class="text-xs">Evening Result deadline: '+h(projectDeadline(r).slice(0,10))+' at 10:00 AM (Phnom Penh)</p>':r.pmDeadlineMode?'<p class="text-xs">Working day not confirmed.</p>':'')+
   (r.amManagerComment?'<p class="text-xs">Morning feedback: '+h(r.amManagerComment)+'</p>':'')+
   (r.comment?'<p class="text-xs">Evening feedback: '+h(r.comment)+'</p>':'')+details+
    (self?'':projectEditActions(r))+controls+'</div>');
@@ -442,7 +449,7 @@ function reports(){
  '<select class="'+btn+'" onchange="companyDailyFilter(\'month\',this.value)">'+['All',...Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'))].map(x=>'<option '+(x===S.reportMonth?'selected':'')+'>'+x+'</option>').join('')+'</select></div>'+
  '<div class="text-xs text-slate-500">'+visible.length+' reports · '+visible.filter(x=>x.pmStatus==='Submitted').length+' evening results submitted</div>'+
  visible.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,250).map(r=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between gap-3"><div><b>'+h(r.date)+' · '+h(S.staff.find(s=>s.id===r.userId)?.name||'Employee')+'</b><p class="text-xs text-gray-500">'+h(r.department)+' · AM '+h(r.amStatus)+' · PM '+h(r.pmStatus)+' · '+h(r.reviewStatus)+'</p><div class="text-xs">'+(r.results||[]).map(x=>h(taskById(x.id)?.title||'Task')+': '+h(x.status)).join(' · ')+'</div></div>'+
- (r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'?'<button class="'+btn+'" onclick="companyDailyReview(\''+h(r.id)+'\')">Review</button>':r.department==='Project'&&r.amStatus==='Submitted'&&!r.latePmAllowed&&Date.now()>projectDue(r.date)?'<button class="'+btn+'" onclick="companyDailyAllowLate(\''+h(r.id)+'\')">Allow Late Result</button>':'')+'</div>').join('')+'</section>';
+ (r.pmStatus==='Submitted'&&r.reviewStatus!=='Reviewed'?'<button class="'+btn+'" onclick="companyDailyReview(\''+h(r.id)+'\')">Review</button>':r.department==='Project'&&projectPastDeadline(r)&&!r.latePmAllowed?'<button class="'+btn+'" onclick="companyDailyAllowLate(\''+h(r.id)+'\')">Allow Late Result</button>':'')+'</div>').join('')+'</section>';
 }
 function selectOptions(values,chosen){return values.map(x=>'<option value="'+h(x)+'" '+(chosen===x?'selected':'')+'>'+h(x)+'</option>').join('')}
 
@@ -693,7 +700,7 @@ window.companyDailySubmitPM=async()=>{
  const results=[...root().querySelectorAll('[data-company-pm]')].map(row=>({id:row.dataset.companyPm,status:row.querySelector('[data-pm="status"]')?.value,result:row.querySelector('[data-pm="result"]')?.value,nextStep:row.querySelector('[data-pm="nextStep"]')?.value,...(projectMode()?{dependencyParty:row.querySelector('[data-pm="dependencyParty"]')?.value,reason:row.querySelector('[data-pm="reason"]')?.value,nextDate:row.querySelector('[data-pm="nextDate"]')?.value}:{})}));
  if(!results.length)return say('No planned tasks to report',true);
  if(projectMode()&&results.some(x=>!String(x.result||'').trim()))return say('Enter an actual outcome for every planned task',true);
- if(projectMode()&&!current()?.latePmAllowed&&current()?.reviewStatus!=='Changes Requested'&&Date.now()>projectDue(S.date))return say('The next-day 10:00 AM Evening Result deadline has passed. Ask your Project Manager/Admin for assistance.',true);
+ if(projectMode()&&!current()?.latePmAllowed&&projectPastDeadline(current()))return say('The 10:00 AM Evening Result deadline has passed. Ask your Project Manager/Admin for assistance.',true);
  if(projectMode()&&results.some(x=>['Waiting on Others','Rescheduled'].includes(x.status)&&(!String(x.reason||'').trim()||!x.nextDate)))return say('Explain the delay and enter a next follow-up date for waiting/rescheduled tasks',true);
  if(!confirm('Submit Evening Result for '+S.date+'?'))return;
  try{await api('company_submit_pm',{date:S.date,results});say('Evening Result submitted');await load()}catch(e){say(e.message,true)}

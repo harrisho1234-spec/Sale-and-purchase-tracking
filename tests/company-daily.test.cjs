@@ -2,21 +2,25 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const code=fs.readFileSync(require('node:path').join(__dirname,'../google-apps-script/sales-daily-plan/CompanyDaily.gs'),'utf8');
+const read=f=>fs.readFileSync(require('node:path').join(__dirname,'../google-apps-script/sales-daily-plan/'+f),'utf8');
+const code=read('WorkingDeadline.gs')+'\n'+read('CompanyDaily.gs');
 function setup(){
- let uid=0;const map=new Map();
+ let uid=0,now=Date.parse("2026-11-19T11:00:00+07:00");const map=new Map();
+ class Clock extends Date{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}
  class Sheet{
   constructor(){this.rows=[]}
   appendRow(row){this.rows.push([...row]);return this}
-  getDataRange(){return {getDisplayValues:()=>this.rows.map(r=>r.map(v=>String(v??'')))}}
+  getDataRange(){return {getDisplayValues:()=>this.rows.map(r=>r.map(v=>String(v??''))),getValues:()=>this.rows.map(r=>[...r])}}
+  getLastColumn(){return Math.max(0,...this.rows.map(r=>r.length))}
+  getMaxColumns(){return 40}
   getRange(n,c,h,w){return {setValues:data=>{for(let i=0;i<h;i++){const row=this.rows[n-1+i];for(let j=0;j<w;j++)row[c-1+j]=data[i][j]}}}}
  }
- const ctx={Utilities:{getUuid:()=>String(++uid)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},SpreadsheetApp:{flush(){}},Date,JSON};
+ const ctx={Utilities:{getUuid:()=>String(++uid)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},SpreadsheetApp:{flush(){}},Date:Clock,JSON};
  vm.createContext(ctx);vm.runInContext(code,ctx);
  const ss={getSheetByName:n=>map.get(n)||null,insertSheet:n=>{const sh=new Sheet();map.set(n,sh);return sh}};
  const staff=[{id:'sales',name:'Salesperson',department:'Sales'},{id:'project',name:'Designer',department:'Project'},{id:'pm',name:'Project Manager',department:'Project'}];
  const actor=(id,department,can_review=false)=>({user_id:id,name:id,department,can_review,all_departments:false,staff});
- return {call:(a,action,p)=>ctx.companyDispatch(ss,a,action,p),staff,sales:actor('sales','Sales'),project:actor('project','Project'),pm:actor('pm','Project',true)};
+ return {ss, map, setNow:t=>{now=Date.parse(t)},call:(a,action,p)=>ctx.companyDispatch(ss,a,action,p),staff,sales:actor('sales','Sales'),project:actor('project','Project'),pm:actor('pm','Project',true)};
 }
 test('cross-department request requires receiving manager approval',()=>{
  const x=setup();
