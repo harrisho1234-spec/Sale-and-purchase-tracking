@@ -145,11 +145,11 @@ async function managerReviewUiCase(persist){
  };
  c.window=c;vm.createContext(c);vm.runInContext(read('sales-daily-plan.js'),c);
  await c.go('sales-daily-review');
- assert.match(content.innerHTML,/Awaiting Manager Review/);
+ assert.match(content.innerHTML,/Not reviewed \(optional\)/);
  c.openDailyManagerReport('r1');
  assert.match(info.modal,/Task outcome:<\/b> Pending \/ Outstanding/);
- assert.match(info.modal,/Manager review:<\/b> Awaiting Manager Review/);
- assert.equal((await c.getSalesDailyApprovalQueue()).length,1);
+ assert.match(info.modal,/Manager review:<\/b> Not reviewed \(optional\)/);
+ assert.equal((await c.getSalesDailyApprovalQueue()).length,0);
  await c.submitDailyManagerReview('r1','Reviewed');
  return {c,info,content,report};
 }
@@ -226,7 +226,7 @@ test('approvals open the exact Daily Report in a modal without page navigation o
  const report={id:'daily-3',date:'2026-11-03',userId:'sales-3',salesperson:'Pay Pheara',
   amStatus:'Submitted',pmStatus:'Submitted',reviewStatus:'Pending',
   tasks:[{id:'t-3',plan:'Follow up client',category:'Other',status:'Pending',result:'No reply'}],
-  additionalActivities:[],editRequests:[]};
+  additionalActivities:[],editRequests:[{id:'edit-3',status:'Pending',section:'PM',reason:'Add customer follow-up'}]};
  const state={user:{id:'manager'},profile:{role:'manager'},page:'approvals'};
  const nodes={content:{innerHTML:'',querySelectorAll:()=>[]},dailyManagerComment:{value:'Follow up again'}};
  let modal='',navigation=0,reads=0,saved=0,closed=0;
@@ -239,9 +239,8 @@ test('approvals open the exact Daily Report in a modal without page navigation o
    functions:{invoke:async(_,req)=>{
     const action=req.body.action;
     if(action==='read'){reads++;return{data:{ok:true,data:{reports:[JSON.parse(JSON.stringify(report))],salesPeople:[]}}}}
-    if(action==='review'){saved++;report.reviewStatus=req.body.payload.decision;
-     report.reviewedBy='Manager';report.reviewedAt='2026-11-04T03:00:00Z';
-     return{data:{ok:true,data:{decision:req.body.payload.decision}}}}
+    if(action==='decide_edit'){saved++;report.editRequests[0].status=req.body.payload.status;
+     return{data:{ok:true,data:{status:req.body.payload.status}}}}
     return{data:{ok:true,data:{}}};
    }}}};
  c.window=c;vm.createContext(c);vm.runInContext(read('sales-daily-plan.js'),c);
@@ -251,13 +250,12 @@ test('approvals open the exact Daily Report in a modal without page navigation o
  assert.equal(navigation,0);
  assert.equal(reads,before);
  assert.equal(state.page,'approvals');
- assert.match(modal,/Mark Reviewed/);
- await c.submitDailyManagerReview('daily-3','Reviewed');
- assert.equal(saved,1);
- assert.equal(closed,1);
- assert.equal(navigation,0);
+ assert.match(modal,/Evening Result edit request/);
+ assert.match(modal,/Add customer follow-up/);
+ assert.match(modal,/decideSalesDailyEdit/);
+ assert.equal(saved,0);
+ assert.equal(closed,0);
  assert.equal(report.tasks[0].status,'Pending');
- assert.equal((await c.getSalesDailyApprovalQueue()).length,0);
 });
 test('missing evening result can open directly from an authenticated historical report',async()=>{
  const report={id:'missing-3',date:'2026-11-02',userId:'sales-3',salesperson:'Pay Pheara',

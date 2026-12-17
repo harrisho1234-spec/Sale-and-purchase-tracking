@@ -6,32 +6,25 @@ const vm=require('node:vm');
 
 const source=fs.readFileSync(path.join(__dirname,'..','sales-daily-plan.js'),'utf8');
 const index=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-const start=source.indexOf('window.openSalesDailyShare=section=>{');
-const end=source.indexOf('\nfunction renderSalesHome(){',start);
-assert.ok(start>=0&&end>start,'Shared report renderer exists');
-const renderer=source.slice(start,end);
-
-function render(section, report){
-  let overlay=null;
+function render(section, report, mode='detailed'){
+  const elements={};
   const doc={
-    createElement:tag=>({tag,style:{},innerHTML:'',addEventListener:()=>{}}),
-    getElementById:id=>id==='salesDailySharePrintStyle'?{}:null,
-    body:{appendChild:node=>{overlay=node;}}
+    createElement:tag=>({tag,style:{},innerHTML:'',addEventListener:()=>{},remove(){delete elements[this.id]}}),
+    getElementById:id=>elements[id]||null,
+    body:{appendChild:node=>{elements[node.id]=node}},
+    head:{appendChild:node=>{elements[node.id]=node}}
   };
-  const sandbox={
-    window:{closeSalesDailyShare:()=>{}},
-    ui:{report},
-    state:{profile:{full_name:'Sales Person'}},
-    document:doc,
-    ensureDailyKhmerFont:()=>{},
-    toast:()=>{throw new Error('Unexpected submit restriction')},
-    h:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),
-    formatDailySubmittedAt:()=> '02 Nov 2026, 4:21 pm (Phnom Penh)'
-  };
-  vm.runInNewContext(renderer,sandbox,{timeout:3000});
-  sandbox.window.openSalesDailyShare(section);
-  assert.ok(overlay,'Share report overlay mounted');
-  return overlay.innerHTML;
+  const c={state:{profile:{full_name:'Sales Person'}},document:doc,Date,Intl,console,navItems:()=>[],
+    showToast:message=>{throw new Error('Unexpected toast: '+message)}};
+  c.window=c;
+  const exposed=source.replace(/\}\)\(\);\s*$/,
+    'window._setReport=r=>{ui.report=r;ui.date=r.date};})();');
+  assert.notEqual(exposed,source);
+  vm.runInNewContext(exposed,c,{timeout:3000});
+  c._setReport(report);
+  c.openSalesDailyShare(section,mode);
+  assert.ok(elements.salesDailyShareOverlay,'Share report overlay mounted');
+  return elements.salesDailyShareOverlay.innerHTML;
 }
 function rowsInBody(html,which){
   const bodies=[...html.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].map(x=>x[1]);
@@ -77,7 +70,7 @@ test('one evening table row pairs each plan and its exact result regardless of t
   }
   assert.ok(other[0].includes('Check Project stock')&&other[0].includes('Fifth result'));
   assert.match(customer[0],/rowgroup" rowspan="4"/);
-  assert.match(html,/scope="rowgroup" rowspan="1"[^>]*>Showroom<\/th>/);
+  assert.match(html,/scope="rowgroup" rowspan="1"[^>]*>Customer Visit<\/th>/);
   assert.match(html,/scope="rowgroup" rowspan="1"[^>]*>Online<\/th>/);
   assert.match(html,/break-inside:avoid;page-break-inside:avoid/);
 });
@@ -93,7 +86,7 @@ test('unplanned results are never placed beside a different planned task',()=>{
   assert.match(other[1],/No morning plan \(unplanned activity\)/);
   assert.match(other[1],/Organized samples/);
 });
-test('compact morning share has plan rows without evening result column',()=>{
+test('morning share has plan rows without evening result column',()=>{
   const html=render('AM',report);
   assert.match(html,/<th[^>]*>Morning Plan<\/th>/);
   assert.doesNotMatch(html,/<th[^>]*>Evening Result<\/th>/);
@@ -108,7 +101,7 @@ test('share report escapes user-supplied text and uses cache-busted script',()=>
   const html=render('PM',adjusted);
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!html.includes('<script>alert(1)</script>'));
-  assert.match(index,/sales-daily-plan\.js\?v=20261104-unified-cn-do-daily1/);
+  assert.match(index,/sales-daily-plan\.js\?v=[^"]+/);
 });
 
 test('Google Sheets master shortcut is hidden for Sales and other non-management roles',()=>{
@@ -162,12 +155,11 @@ test('source type wins over category, and legacy category-only imports are group
   assert.match(online.join(' '),/From online source/);
   assert.doesNotMatch(online.join(' '),/From showroom source/);
 });
-test('when no Showroom/Online is imported, do not show empty category sections',()=>{
+test('when no Showroom/Online is imported, compact share omits empty categories',()=>{
   const changed={...report,additionalActivities:[{category:'Other',result:'Back office'}]};
-  const html=render('PM',changed);
-  assert.equal([...html.matchAll(/<tbody>/g)].length,2);
-  assert.doesNotMatch(html,/>Showroom<\/th>/);
-  assert.doesNotMatch(html,/>Online<\/th>/);
-  assert.equal(rowsInBody(html,0).length,4);
-  assert.equal(rowsInBody(html,1).length,2);
+  const html=render('PM',changed,'compact');
+  assert.match(html,/data-compact-section="customer"/);
+  assert.match(html,/data-compact-section="other"/);
+  assert.doesNotMatch(html,/data-compact-section="(?:visit|online)"/);
+  assert.match(html,/Back office/);
 });

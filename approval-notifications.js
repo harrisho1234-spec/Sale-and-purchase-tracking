@@ -35,11 +35,6 @@
     (data.daily||[]).filter(function(r){return r.department==='Project'&&
       (actor.allDepartments||actor.department==='Project')&&String(r.userId)!==String(actor.id)}).forEach(function(r){
       var base={id:r.id,date:r.date,person:staff.get(String(r.userId))||'Project staff',department:'Project'};
-      // A submitted Morning Plan must be reviewed independently of PM status.
-      if(r.amStatus==='Submitted'&&(!r.amReviewStatus||r.amReviewStatus==='Pending Review'))
-        queue.push({...base,kind:'am',requested_at:r.amAt||r.date});
-      if(r.pmStatus==='Submitted'&&!['Reviewed','Changes Requested'].includes(r.reviewStatus))
-        queue.push({...base,kind:'pm',requested_at:r.pmAt||r.date});
       (r.amEditRequests||[]).filter(function(x){return x.status==='Pending'}).forEach(function(x){
         queue.push({...base,kind:'am_edit',requestId:x.id,reason:x.reason||'',requested_at:x.at||r.date});
       });
@@ -59,11 +54,12 @@
   }
   async function projectDailyDecision(id,kind,requestId,status){
     if(!reviewer())return showToast('Manager/Admin approval required.','err');
-    var label=kind==='support'?'support request':kind==='am_edit'?'Morning Plan edit request':kind==='am'?'Morning Plan':'Evening Result';
+    if(!['support','am_edit'].includes(kind))return showToast('View routine submissions in Team Daily Review.','err');
+    var label=kind==='support'?'support request':'Morning Plan edit request';
     if(!confirm(status+' Project '+label+'?'))return;
     var comment=prompt('Management review note (optional):','');
     if(comment===null)return;
-    var action=kind==='support'?'company_decide_request':kind==='am'?'company_project_am_review':kind==='pm'?'company_review':'company_project_decide_am_edit';
+    var action=kind==='support'?'company_decide_request':'company_project_decide_am_edit';
     var payload=kind==='support'?{id,decision:status}:{id,status,comment};
     if(kind==='am_edit')payload.requestId=requestId;
     try{
@@ -127,7 +123,7 @@
     A.stockActions=res[6].data||[];
     A.stockEdits=res[7].data||[];
     A.loadWarnings=[];
-    ['Return/CN','DO edits','Stock Count edits','Team Daily Review','Shared Sales Credit','Admin invoice review','Project Daily'].forEach(function(name,i){
+    ['Return/CN','DO edits','Stock Count edits','Sales daily edit requests','Shared Sales Credit','Admin invoice review','Project Daily'].forEach(function(name,i){
       if(res[i+8].error){
         A.loadWarnings.push(name+' unavailable: '+String(res[i+8].error.message||res[i+8].error));
         console.warn('Pending '+name+':',res[i+8].error.message||res[i+8].error);
@@ -144,7 +140,7 @@
     }):[];
     A.doEdits=adminReviewer()?(Array.isArray(res[9].data)?res[9].data:[]).filter(function(x){return x.status==='pending'}):[];
     A.stockCountEdits=adminReviewer()?(Array.isArray(res[10].data)?res[10].data:[]).filter(function(x){return x.status==='pending'}):[];
-    A.dailyReviews=Array.isArray(res[11].data)?res[11].data:[];
+    A.dailyReviews=Array.isArray(res[11].data)?res[11].data.filter(function(r){return r.kind==='edit'}):[];
     A.targetCredits=adminReviewer()&&Array.isArray(res[12].data)?res[12].data:[];
     A.invoiceAudits=role()==='super_admin'&&Array.isArray(res[13].data)?res[13].data:[];
     A.projectDaily=Array.isArray(res[14].data)?res[14].data:[];
@@ -219,7 +215,7 @@
       +'<button onclick="openApprovalType(\'conversions\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">TK/RK Conversions</div><div class="text-2xl font-bold mt-1">'+A.conversions.length+'</div></button>'
       +'<button onclick="openApprovalType(\'cn_approval\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">CN Approvals</div><div class="text-2xl font-bold mt-1">'+A.cnApprovals.length+'</div></button>'
       +'<button onclick="openApprovalType(\'cn_finance\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">CN Credit Decisions</div><div class="text-2xl font-bold mt-1">'+A.cnFinance.length+'</div></button>'
-      +'<button onclick="openApprovalType(\'daily\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">Daily Reviews</div><div class="text-2xl font-bold mt-1">'+A.dailyReviews.length+'</div></button>'
+      +'<button onclick="openApprovalType(\'daily\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">Daily Requests</div><div class="text-2xl font-bold mt-1">'+(A.dailyReviews.length+A.projectDaily.length)+'</div></button>'
       +(role()==='super_admin'?'<button onclick="openApprovalType(\'invoice_audit\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">Admin Invoice Reviews</div><div class="text-2xl font-bold mt-1">'+A.invoiceAudits.length+'</div></button>':'')
       +(adminReviewer()?'<button onclick="openApprovalType(\'do_edit\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">DO Edits</div><div class="text-2xl font-bold mt-1">'+A.doEdits.length+'</div></button>':'')
       +(adminReviewer()?'<button onclick="openApprovalType(\'stock_count_edit\')" class="rounded-xl border bg-white px-4 py-3 text-left"><div class="text-[9px] uppercase font-bold text-gray-400">Stock Count Edits</div><div class="text-2xl font-bold mt-1">'+A.stockCountEdits.length+'</div></button>':'')
@@ -313,7 +309,7 @@
   };
   window.openDailyApprovalFromCenter=async function(reportId,date,personId){
     if(typeof window.openSalesDailyApprovalItem!=='function')
-      return showToast('Team Daily Review is unavailable.','err');
+      return showToast('Daily edit approvals are unavailable.','err');
     closeModal();
     await window.openSalesDailyApprovalItem(reportId,date,personId);
   };
@@ -379,26 +375,26 @@
         '<div class="text-xs text-gray-500 mt-1">'+esc(r.reason||'Review change')+'</div></button>';
     }
     if(type==='project_daily'){
-      var kind=r.kind==='support'?'PROJECT SUPPORT REQUEST':r.kind==='am_edit'?'AM EDIT REQUEST':r.kind==='am'?'MORNING PLAN REVIEW':'EVENING RESULT REVIEW';
-      var yes=r.kind==='support'?'Approve':r.kind==='am_edit'?'Approved':'Reviewed',no=r.kind==='support'?'Reject':r.kind==='am_edit'?'Rejected':'Changes Requested';
+      var kind=r.kind==='support'?'PROJECT SUPPORT REQUEST':'AM EDIT REQUEST';
+      var yes=r.kind==='support'?'Approve':'Approved',no=r.kind==='support'?'Reject':'Rejected';
       var handler=function(status){
         return 'decideProjectDailyFromApprovals(\''+esc(r.id)+'\',\''+esc(r.kind)+'\',\''+esc(r.requestId||'')+'\',\''+status+'\')';
       };
       return '<div class="rounded-xl border bg-white p-4 space-y-3">'+
         '<div class="flex gap-2 flex-wrap items-center"><span class="rounded-md bg-blue-50 text-blue-700 px-2 py-1 text-[9px] font-bold">PROJECT · '+kind+'</span>'+
         '<b class="text-sm">'+esc(r.person||'Project staff')+'</b></div>'+
-        '<p class="text-xs text-gray-600">'+esc(r.date||r.department||'Project')+' · '+esc(r.reason||'Submitted for management review')+'</p>'+
+        '<p class="text-xs text-gray-600">'+esc(r.date||r.department||'Project')+' · '+esc(r.reason||'Decision requested')+'</p>'+
         '<div class="flex gap-2 flex-wrap"><button type="button" onclick="'+handler(yes)+'" class="rounded-lg bg-[#211d18] text-white px-3 py-2 text-xs font-bold">'+
-        (r.kind==='support'?'Approve Request':r.kind==='am_edit'?'Approve Edit':'Mark Reviewed')+'</button>'+
+        (r.kind==='support'?'Approve Request':'Approve Edit')+'</button>'+
         '<button type="button" onclick="'+handler(no)+'" class="rounded-lg border px-3 py-2 text-xs font-semibold">'+
-        (r.kind==='support'?'Reject Request':r.kind==='am_edit'?'Reject Edit':'Request Changes')+'</button></div></div>';
+        (r.kind==='support'?'Reject Request':'Reject Edit')+'</button></div></div>';
     }
     if(type==='daily'){
       return '<button type="button" onclick="openDailyApprovalFromCenter(\''+esc(r.report_id)+'\',\''+esc(r.date)+'\',\''+esc(r.userId||'')+'\')" class="w-full text-left rounded-xl border p-4 hover:bg-amber-50">'+
         '<div class="flex justify-between gap-3 items-center"><div>'+
-        '<span class="rounded-md px-2 py-1 text-[9px] font-bold bg-blue-50 text-blue-700">'+(r.kind==='edit'?'DAILY EDIT REQUEST':r.kind==='am_revision'?'AM AMENDMENT REVIEW':'DAILY RESULT REVIEW')+'</span>'+
+        '<span class="rounded-md px-2 py-1 text-[9px] font-bold bg-blue-50 text-blue-700">DAILY EDIT REQUEST</span>'+
         '<b class="ml-2">'+esc(r.salesperson||'Sales')+'</b>'+
-        '<div class="text-xs text-gray-500 mt-2">'+esc(r.date||'')+' · '+esc(r.kind==='edit'?(r.section||'')+' · '+(r.reason||'Correction request'):r.kind==='am_revision'?'Revised Morning Plan · '+(r.reason||'Manager acknowledgment required'):'Evening Result submitted')+'</div></div>'+
+        '<div class="text-xs text-gray-500 mt-2">'+esc(r.date||'')+' · '+esc((r.section||'')+' · '+(r.reason||'Correction request'))+'</div></div>'+
         '<b class="text-xs text-amber-700">Review →</b></div></button>';
     }
     if(type==='conversion'){
@@ -509,13 +505,13 @@
       +'<button onclick="closeModal();openApprovalCenter(\'conversions\')" class="rounded-xl border px-3 py-3 '+(filter==='conversions'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">TK/RK</div><div class="text-xl font-bold">'+A.conversions.length+'</div></button>'
       +'<button onclick="closeModal();openApprovalCenter(\'cn_approval\')" class="rounded-xl border px-3 py-3 '+(filter==='cn_approval'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">CN Approval</div><div class="text-xl font-bold">'+A.cnApprovals.length+'</div></button>'
       +'<button onclick="closeModal();openApprovalCenter(\'cn_finance\')" class="rounded-xl border px-3 py-3 '+(filter==='cn_finance'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">CN Credit</div><div class="text-xl font-bold">'+A.cnFinance.length+'</div></button>'
-      +'<button onclick="closeModal();openApprovalCenter(\'daily\')" class="rounded-xl border px-3 py-3 '+(filter==='daily'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">Daily Review</div><div class="text-xl font-bold">'+A.dailyReviews.length+'</div></button>'
+      +'<button onclick="closeModal();openApprovalCenter(\'daily\')" class="rounded-xl border px-3 py-3 '+(filter==='daily'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">Daily Requests</div><div class="text-xl font-bold">'+(A.dailyReviews.length+A.projectDaily.length)+'</div></button>'
       +(role()==='super_admin'?'<button onclick="closeModal();openApprovalCenter(\'invoice_audit\')" class="rounded-xl border px-3 py-3 '+(filter==='invoice_audit'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">Admin Invoice Review</div><div class="text-xl font-bold">'+A.invoiceAudits.length+'</div></button>':'')
       +(adminReviewer()?'<button onclick="closeModal();openApprovalCenter(\'do_edit\')" class="rounded-xl border px-3 py-3 '+(filter==='do_edit'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">DO Edit</div><div class="text-xl font-bold">'+A.doEdits.length+'</div></button>':'')
       +(adminReviewer()?'<button onclick="closeModal();openApprovalCenter(\'stock_count_edit\')" class="rounded-xl border px-3 py-3 '+(filter==='stock_count_edit'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">Stock Count</div><div class="text-xl font-bold">'+A.stockCountEdits.length+'</div></button>':'')
       +(stockReviewer()?'<button onclick="closeModal();openApprovalCenter(\'stock\')" class="rounded-xl border px-3 py-3 '+(filter==='stock'?'bg-[#211d18] text-white':'bg-white')+'"><div class="text-[9px] uppercase font-bold opacity-70">Stock</div><div class="text-xl font-bold">'+stockTotal()+'</div></button>':'')
       +'</div>'
-      +'<div class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">Each request opens its existing permission-controlled approval process. CNs may need both management approval and a later Customer Credit decision. Daily reviews cover the last 30 days.</div>'
+      +'<div class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">Each request opens its existing permission-controlled approval process. CNs may need both management approval and a later Customer Credit decision. Sales daily edit requests cover the last 30 days.</div>'
       +(A.loadWarnings.length?'<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">'+A.loadWarnings.map(esc).join(' · ')+'</div>':'')
       +'<div class="grid gap-2 max-h-[58vh] overflow-y-auto pr-1">'
       +(rows.length?rows.map(function(r){return requestHtml(r.x,r.type)}).join(''):'<div class="rounded-xl border border-dashed p-10 text-center text-sm text-gray-400">No pending requests.</div>')
@@ -539,7 +535,7 @@
       {key:'stock',label:'Stock Approvals',count:stockTotal(),show:stockReviewer()},
       {key:'do_edit',label:'DO Edit Requests',count:A.doEdits.length,show:adminReviewer()},
       {key:'stock_count_edit',label:'Stock Count Edits',count:A.stockCountEdits.length,show:adminReviewer()},
-      {key:'daily',label:'Daily Work — Sales & Project',count:A.dailyReviews.length+A.projectDaily.length},
+      {key:'daily',label:'Daily Requests — Sales & Project',count:A.dailyReviews.length+A.projectDaily.length},
       {key:'invoice_audit',label:'Admin Invoice Changes',count:A.invoiceAudits.length,show:role()==='super_admin'},
       {key:'target_credit',label:'Shared Sales Credit',count:A.targetCredits.length,show:adminReviewer()}
     ];

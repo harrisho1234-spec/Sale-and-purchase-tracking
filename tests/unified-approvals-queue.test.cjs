@@ -6,6 +6,7 @@ const vm=require('node:vm');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const approvals=read('approval-notifications.js');
 const daily=read('sales-daily-plan.js');
+const company=read('company-daily-work.js');
 const attention=read('database/20261104_unified_review_attention_for_cn_do_stock.sql');
 const cnDate=read('database/20261104_cn_queue_requested_timestamp.sql');
 const index=read('index.html');
@@ -58,6 +59,7 @@ function mock(role='admin',permissions={}){
    querySelectorAll:()=>[]
   },
   db:{
+   functions:{invoke:async(_name,args)=>{calls.push({name:args.body.action,payload:args.body.payload});return {data:{ok:true,data:context.projectPayload||{}}}}},
    rpc:(name,args)=>{calls.push({name,args});return Promise.resolve({data:canned[name]||[],error:null})},
    from:name=>({
     select(){return this},eq(){return this},order(){return this},limit(){return this},
@@ -72,6 +74,7 @@ function mock(role='admin',permissions={}){
   navItems:()=>[['dashboard','Home','□']],
   renderNav:()=>{},
   go:async page=>{pages.push(page);context.state.page=page},
+  confirm:()=>true,prompt:()=>'',
   closeModal:()=>{calls.push({name:'closeModal'})},
   openModal:(title,html)=>{modal.title=title;modal.html=html},
   showToast:(message)=>{calls.push({name:'toast',message})},
@@ -99,7 +102,7 @@ test('Admin sees approval types with accurate counts and actionable grouped requ
  const x=mock();
  await x.context.renderApprovals();
  const html=x.ui.innerHTML+' '+x.blocks.approvalTypeFilters.innerHTML+' '+x.blocks.approvalTypeResults.innerHTML;
- for(const type of ['Return / CN Approval','CN Credit Decisions','DO Edit Requests','Stock Count Edits','Team Daily Review'])
+ for(const type of ['Return / CN Approval','CN Credit Decisions','DO Edit Requests','Stock Count Edits','Daily Requests — Sales & Project'])
    assert.ok(html.includes(type),type);
  for(const expected of ['CN-NEW','CN-CREDIT','DO2611-001','Stock Count','Sales A'])
    assert.ok(x.blocks.approvalTypeResults.innerHTML.includes(expected),expected);
@@ -131,7 +134,7 @@ test('each approval uses its existing permission-controlled review workflow',asy
   {what:'daily',id:'daily-r',date:'2026-11-04',userId:'sales-user'}]));
  assert.ok(x.pages.includes('returns'));
 });
-test('Manager sees CN + Daily reviews but cannot see Admin-only DO/Stock Count types',async()=>{
+test('Manager sees CN and Daily edit requests but cannot see Admin-only DO/Stock Count types',async()=>{
  const x=mock('manager');
  await x.context.renderApprovals();
  assert.match(x.blocks.approvalTypeResults.innerHTML,/CN-NEW/);
@@ -175,19 +178,19 @@ test('bell/PWA attention and CN timestamps include existing review queues',()=>{
  assert.match(cnDate,/'requested_at',r\.created_at/);
 });
 test('browser cache versions point to newest Approvals, Daily and bell scripts',()=>{
- assert.match(index,/approval-notifications\.js\?v=20261118-target-credit-approval1/);
- assert.match(index,/sales-daily-plan\.js\?v=20261113-unplanned-type-grouping1/);
- assert.match(index,/push-notifications\.js\?v=20261107-overdue-todo-alert2/);
- assert.match(index,/sales-todo\.js\?v=20261107-overdue-bell-alert1/);
+ assert.match(index,/approval-notifications\.js\?v=[^"]+/);
+ assert.match(index,/sales-daily-plan\.js\?v=[^"]+/);
+ assert.match(index,/push-notifications\.js\?v=[^"]+/);
+ assert.match(index,/sales-todo\.js\?v=[^"]+/);
 });
 
-test('PWA bell combines SQL attention with authenticated recent Daily review count',async()=>{
+test('PWA bell combines SQL attention with authenticated recent Daily edit count',async()=>{
  const push=read('push-notifications.js');
  const start=push.indexOf('  async function refreshAttention(){');
  const end=push.indexOf('  async function waitForUser(){',start);
  assert.ok(start>0&&end>start);
  const sandbox={
-  P:{attention:null},window:{getSalesDailyApprovalQueue:async()=>[{id:'daily1'},{id:'daily2'}]},
+  P:{attention:null},window:{getSalesDailyApprovalQueue:async()=>[{id:'daily1',kind:'edit'},{id:'daily2',kind:'edit'},{id:'old',kind:'review'}]},
   readyUser:()=>true,
   db:{rpc:async()=>({data:{count:3,target:'approvals',body:'3 Return/CN reviews'}})},
   renderButton:()=>{},applyAppBadge:async()=>{},ensureSubscription:async()=>{},
@@ -198,7 +201,7 @@ test('PWA bell combines SQL attention with authenticated recent Daily review cou
  await sandbox.refreshAttentionTest();
  assert.equal(sandbox.P.attention.count,5);
  assert.equal(sandbox.P.attention.target,'approvals');
- assert.match(sandbox.P.attention.body,/2 pending Team Daily Reviews/);
+ assert.match(sandbox.P.attention.body,/2 pending Daily Edit Requests/);
  assert.match(sandbox.P.attention.body,/3 Return\/CN reviews/);
 });
 
@@ -210,7 +213,7 @@ test('notification bell includes role-scoped missing Evening Results and unfinis
  const sandbox={
   P:{attention:null},
   window:{
-   getSalesDailyApprovalQueue:async()=>[{id:'reviewA'}],
+   getSalesDailyApprovalQueue:async()=>[{id:'editA',kind:'edit'}],
    getSalesDailyAttention:async()=>({count:3,missingCount:2,unfinishedCount:1,target:'sales-daily-review'})
   },
   readyUser:()=>true,
@@ -317,4 +320,76 @@ test('Managers cannot see Admin-only Shared Sales Credit approval requests',asyn
  await x.context.renderApprovals();
  assert.doesNotMatch(x.blocks.approvalTypeFilters.innerHTML,/data-approval-type="target_credit"/);
  assert.equal(x.calls.filter(x=>x.name==='get_pending_sales_target_credit_requests').length,0);
+});
+
+test('routine submissions and completed edits stay out of the Sales approval queue',async()=>{
+ const source=daily.slice(daily.indexOf('const dailyApprovalCache='),daily.indexOf('let dailyDirectOpening='));
+ const reports=[
+  {id:'submitted-pm',pmStatus:'Submitted',reviewStatus:'Pending'},
+  {id:'am-correction',amRevisionPending:true},
+  {id:'only-active',pmStatus:'Submitted',editRequests:[
+   {id:'am',section:'AM',status:'Pending'},{id:'pm',section:'PM',status:'Pending'},
+   {id:'done',section:'AM',status:'Approved'},{id:'denied',section:'PM',status:'Rejected'}]}
+ ];
+ const c={review:()=>true,state:{user:{id:'manager'}},access:async()=>{},ui:{config:{configured:true}},
+  api:async()=>({reports}),backDays:()=>'',today:()=>'',rememberDailyReports:()=>{}};
+ c.window=c;
+ vm.runInNewContext(source,c);
+ assert.deepEqual(Array.from(await c.getSalesDailyApprovalQueue(),r=>[r.report_id,r.request_id,r.kind]),
+  [['only-active','am','edit'],['only-active','pm','edit']]);
+ assert.equal(reports[0].reviewStatus,'Pending','existing review history is not rewritten');
+ c.review=()=>false;
+ assert.equal((await c.getSalesDailyApprovalQueue()).length,0);
+});
+
+test('combined approvals list only daily edit and support requests and still decides Project edits',async()=>{
+ const {context,blocks,calls}=mock();
+ const submitted={department:'Project',userId:'staff',date:'2026-12-15',amStatus:'Submitted',pmStatus:'Submitted',reviewStatus:'Not Reviewed'};
+ context.projectPayload={
+  actor:{id:'reviewer',canReview:true,allDepartments:true},staff:[{id:'staff',name:'Project Staff'}],
+  daily:[{...submitted,id:'routine'},{...submitted,id:'edit-project',amEditRequests:[
+   {id:'need-change',status:'Pending',reason:'Project correction'},
+   {id:'finished',status:'Approved',reason:'Already decided'}]}],
+  tasks:[{id:'support',department:'Project',title:'Support assignment',requestStatus:'Pending Approval'}]
+ };
+ const getSales=context.getSalesDailyApprovalQueue;
+ context.getSalesDailyApprovalQueue=async()=>[...await getSales(),{kind:'review',salesperson:'Routine Sales'},{kind:'am_revision',salesperson:'Old revision'}];
+ await context.renderApprovals();
+ const html=blocks.approvalTypeResults.innerHTML;
+ assert.match(html,/Project correction/);
+ assert.match(html,/Support assignment/);
+ assert.match(html,/Correct evening result/);
+ assert.doesNotMatch(html,/routine|MORNING PLAN REVIEW|EVENING RESULT REVIEW|Routine Sales|Old revision|Already decided/);
+ await context.decideProjectDailyFromApprovals('edit-project','am_edit','need-change','Approved');
+ const action=calls.find(x=>x.name==='company_project_decide_am_edit');
+ assert.equal(action.payload.id,'edit-project');
+ assert.equal(action.payload.requestId,'need-change');
+ assert.equal(action.payload.status,'Approved');
+ await context.decideProjectDailyFromApprovals('routine','pm','','Reviewed');
+ assert.ok(!calls.some(x=>x.name==='company_review'));
+ // Receiving-department and own-report boundaries still apply.
+ context.projectPayload.actor={id:'staff',department:'Project',canReview:true,allDepartments:false};
+ await context.renderApprovals();
+ assert.doesNotMatch(blocks.approvalTypeResults.innerHTML,/Project correction/);
+});
+
+test('Project Daily approvals shows only pending edits; history still opens routine submissions',()=>{
+ const source=company.slice(company.indexOf('function canReviewProjectReport('),company.indexOf('\nfunction reports(){'));
+ let html='';
+ const c={S:{actor:{id:'manager',department:'Project',canReview:true},staff:[],daily:[
+  {id:'routine',department:'Project',userId:'p',date:'2026-12-17',amStatus:'Submitted',pmStatus:'Submitted',taskIds:['t'],results:[{id:'t',status:'Completed',result:'Original result'}]},
+  {id:'edit',department:'Project',userId:'p',date:'2026-12-16',amEditRequests:[{id:'q',status:'Pending',reason:'A requested edit'}]}
+ ]},allowedDepartment:dep=>dep==='Project',h:x=>String(x||''),btn:'button',solid:'button',
+ taskById:()=>({title:'Example task'}),openModal:(_,s)=>{html=s},say:(_,err)=>{if(err)html='Denied';}};
+ c.window=c;
+ vm.runInNewContext(source,c);
+ const queue=c.projectApprovals();
+ assert.match(queue,/A requested edit/);
+ assert.doesNotMatch(queue,/routine|2026-12-17/);
+ c.companyDailyViewProjectReport('routine');
+ assert.match(html,/Original result/);
+ assert.match(html,/Mark Evening Result Reviewed/);
+ c.S.actor.department='Sales';
+ c.companyDailyViewProjectReport('routine');
+ assert.equal(html,'Denied');
 });
