@@ -4,7 +4,8 @@
   "scripts": {
     "test": "node tests/cancel-undelivered.test.cjs && node tests/cancel-undelivered-ui.test.cjs && node tests/cn-reservation-release-ui.test.cjs",
     "test:tax-inventory": "node tests/tax-inventory.test.cjs",
-    "test:sales-daily": "node tests/sales-daily.test.cjs"
+    "test:sales-daily": "node tests/sales-daily.test.cjs",
+    "test:workflow": "node --test tests/invoice-do-save-receipt.test.cjs tests/customer-sr-financials.test.cjs tests/sales-booked-report.test.cjs tests/combined-delivery-request-ui.test.cjs tests/combined-delivery-request-db.test.mjs tests/do-stock-link-individual-out.test.cjs tests/cancel-undelivered.test.cjs tests/cancel-undelivered-ui.test.cjs tests/cn-reservation-release-ui.test.cjs tests/supplier-po-forward-status.test.cjs tests/sales-target-sharing.test.cjs tests/preserved-sales-workflow.test.mjs tests/stock-out-approval-preflight.test.mjs && node tests/sales-system-audit.test.mjs supabase/migrations/20261210063117_sales_system_audit_log.sql"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",
