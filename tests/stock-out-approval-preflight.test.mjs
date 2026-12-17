@@ -29,7 +29,7 @@ test('pre-order Stock OUT requests use the same invoice rule as release, without
     const bySale=n=>insert('sales_delivery',{sales_order_item_id:id(n)});
     // Existing stuck approval remains visible and can be rejected, rather than silently rewritten.
     const legacy=(await byDO(2)).rows[0].id;
-    await db.exec(readFileSync(new URL('../supabase/migrations/20261217022946_stock_out_approval_preflight.sql',import.meta.url),'utf8'));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261217023410_stock_out_approval_preflight.sql',import.meta.url),'utf8'));
     assert.equal((await db.query('select status from stock_action_requests where id=$1',[legacy])).rows[0].status,'pending');
     await db.query("update stock_action_requests set status='rejected' where id=$1",[legacy]);
     await assert.rejects(byDO(1),/needs an issued TK\/RK invoice/);
