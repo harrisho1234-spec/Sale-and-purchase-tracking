@@ -24,6 +24,39 @@
     trackingPOExpanded: new Set()
   };
   window.trackingRedesign = ui;
+  const nextActionCache=new Map();
+  let nextActionScope='';
+  function salesNextActionKey(){
+    return [state.user?.id||'',state.profile?.role||'',repContextId()||''].join('|');
+  }
+  function populateSalesNextActions(root){
+    const integration=window.SalesNextAction;
+    if(!integration||!state.user?.id)return;
+    const scope=salesNextActionKey();
+    if(nextActionScope!==scope){nextActionCache.clear();nextActionScope=scope}
+    for(const panel of root.querySelectorAll('[data-sales-next-action]')){
+      const o=ui.salesOrders.find(x=>String(x.id)===panel.dataset.salesNextAction);
+      if(!o)continue;
+      const cached=nextActionCache.get(o.id);
+      const resolved=cached?.order===o&&Date.now()-cached.at<45000?cached:null;
+      const inventoryOk=typeof window.hasAppPermission==='function'&&window.hasAppPermission('inventory.view')===true;
+      let job=resolved?.job;
+      if(!job){
+        panel.innerHTML=integration.render(o,{delivery:null,payments:null});
+        job=integration.load(db,o,inventoryOk).catch(()=>({delivery:null,payments:null}));
+        nextActionCache.set(o.id,{order:o,at:Date.now(),job});
+      }
+      job.then(meta=>{
+        if(!panel.isConnected||salesNextActionKey()!==scope||!ui.salesOrders.includes(o))return;
+        panel.innerHTML=integration.render(o,meta);
+        panel.removeAttribute('aria-busy');
+      }).catch(()=>{
+        if(!panel.isConnected||salesNextActionKey()!==scope)return;
+        panel.textContent='Next Action is unavailable. Other invoice details are unaffected.';
+        panel.removeAttribute('aria-busy');
+      });
+    }
+  }
 
   function injectStyles() {
     if (document.getElementById('limperial-tracking-redesign-css')) return;
@@ -279,6 +312,7 @@
         ...d,
         return_financial:finance,
         return_cn_cases:financeCases,
+        return_workflows_available:!cnWorkflows.error&&Array.isArray(cnWorkflows.data),
         linked_documents:docs,
         linked_issued_count:docs.length,
         linked_pending_count:Number(split?.pending_count||0),
@@ -329,6 +363,7 @@
         };
       }
     });
+    nextActionCache.clear();
     ui.salesOrders = reconciled;
     ui.salesItems = reconciled.flatMap(o => (o.items||[]).map(i=>({...i,order:o})));
     return reconciled;
@@ -607,6 +642,7 @@
         </div>
         ${open?`
           <div class="lr-detail">
+            ${window.SalesNextAction?`<div data-sales-next-action="${esc(o.id)}" aria-busy="true" aria-live="polite" class="text-xs"><p class="p-3 text-gray-500">Checking next action…</p></div>`:''}
             <div class="grid sm:grid-cols-4 gap-3 mb-3 text-xs">
               <div><span class="text-gray-400">Order:</span><br><b>${esc(o.order_no||'-')}</b></div>
               <div><span class="text-gray-400">Date:</span><br><b>${esc(formatDate(o.order_date))}</b></div>
@@ -1234,6 +1270,7 @@ async function confirmSuperAdminInvoiceDelete(e,id) {
           : (visibleItems.map(salesItemCard).join('') || `<div class="lr-panel lr-empty">No items match the selected filters.</div>`)
         }
       </div>`;
+    populateSalesNextActions(root);
   };
 
   window.exportSalesTrackingCsv = function() {
