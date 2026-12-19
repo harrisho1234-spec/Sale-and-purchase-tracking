@@ -128,7 +128,7 @@
     const totalQty=rows.reduce((a,x)=>a+x.need_qty,0);
     const productCount=new Set(rows.map(x=>norm(x.product_code_snapshot)||x.product_id||x.id)).size;
     const srCount=new Set(rows.map(x=>x.sales_order_id)).size;
-    document.getElementById('content').innerHTML=`<div class="max-w-[1500px] mx-auto">
+    replaceLiveSearchContent(document.getElementById('content'),`<div class="max-w-[1500px] mx-auto">
       <div class="pw-tabs">
         <button class="pw-tab" onclick="setProcurementTab('pos')">Supplier POs</button>
         <button class="pw-tab active" data-needs-ordering-tab="1" onclick="setProcurementTab('needs')">Needs Ordering <span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700">${needsCache.length}</span></button>
@@ -143,9 +143,9 @@
       </div>
       <div class="rounded-xl bg-amber-50 border border-amber-100 p-3 text-xs text-amber-900 mb-4"><b>Needs Ordering</b> automatically shows SR / pre-order quantities that are not yet fully covered by supplier PO allocations. Once the full quantity is linked to a PO, it disappears from this list.</div>
       <div class="grid sm:grid-cols-3 gap-3 mb-4"><div class="pw-stat"><div class="pw-stat-label">SRs Waiting</div><div class="pw-stat-value">${srCount}</div></div><div class="pw-stat"><div class="pw-stat-label">Products</div><div class="pw-stat-value">${productCount}</div></div><div class="pw-stat"><div class="pw-stat-label">Total Qty to Order</div><div class="pw-stat-value text-amber-700">${fmtQty(totalQty)}</div></div></div>
-      <div class="pw-toolbar"><input class="pw-search" value="${esc(pw.search)}" oninput="setProcurementSearch(this.value)" placeholder="Search SR, customer, product code, item name..."><div class="flex gap-2"><button onclick="needsSetView('detail')" class="px-3 py-2 rounded-xl text-xs font-semibold border ${needsView==='detail'?'bg-[#211d18] text-white border-[#211d18]':'bg-white'}">By Customer / SR</button><button onclick="needsSetView('group')" class="px-3 py-2 rounded-xl text-xs font-semibold border ${needsView==='group'?'bg-[#211d18] text-white border-[#211d18]':'bg-white'}">Grouped by Product</button></div></div>
+      <div class="pw-toolbar"><input class="pw-search" value="${esc(pw.search)}" data-live-search="setProcurementSearch" oninput="applyLiveSearch(event,setProcurementSearch)" placeholder="Search SR, customer, product code, item name..."><div class="flex gap-2"><button onclick="needsSetView('detail')" class="px-3 py-2 rounded-xl text-xs font-semibold border ${needsView==='detail'?'bg-[#211d18] text-white border-[#211d18]':'bg-white'}">By Customer / SR</button><button onclick="needsSetView('group')" class="px-3 py-2 rounded-xl text-xs font-semibold border ${needsView==='group'?'bg-[#211d18] text-white border-[#211d18]':'bg-white'}">Grouped by Product</button></div></div>
       <div id="needsOrderingBody">${needsView==='group'?groupedRows(rows):detailRows(rows)}</div>
-    </div>`;
+    </div>`);
   }
 
   window.needsSetView=function(v){needsView=v==='group'?'group':'detail';renderProcurementWorkspace()};

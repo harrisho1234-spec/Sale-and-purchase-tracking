@@ -355,7 +355,7 @@ function projectTodo(){
     metric('Waiting on Others',all.filter(t=>t.status==='Waiting on Others').length)+
     metric('Completed',all.filter(t=>t.status==='Completed').length)+'</div>'+
   '<div class="border bg-white rounded-xl p-3 flex flex-wrap items-center gap-2">'+
-    '<input id="projectTodoSearch" aria-label="Search project tasks" value="'+h(S.todoSearch)+'" placeholder="Search tasks, projects, people..." class="border rounded-lg px-3 py-2 text-sm flex-1 min-w-[180px]" oninput="companyProjectTodoSearch(this.value)">'+
+    '<input id="projectTodoSearch" aria-label="Search project tasks" value="'+h(S.todoSearch)+'" placeholder="Search tasks, projects, people..." class="border rounded-lg px-3 py-2 text-sm flex-1 min-w-[180px]" data-live-search="companyProjectTodoSearch" oninput="applyLiveSearch(event,companyProjectTodoSearch)">'+
     picker('todoStatus',statuses)+picker('todoPriority',priorities)+picker('todoSort',sortLabels)+'</div>'+
   '<div class="space-y-2">'+(list.length?list.map(t=>{
     const due=date(t), overdue=late(t),progress=Math.max(0,Math.min(100,Number(t.progress)||0));
@@ -378,7 +378,7 @@ function projectTodo(){
 }
 function tasks(){
  const list=S.tasks.filter(t=>!t.archivedAt&&!t.deletedAt&&allowedDepartment(t.department)&&!['Completed','Cancelled'].includes(t.status)&&(S.actor.allDepartments||t.requestedBy===S.actor.id||t.assigneeId===S.actor.id||t.department===S.actor.department)&&[t.title,t.department,t.category,t.relatedRef].join(' ').toLowerCase().includes(S.search.toLowerCase()));
- return (projectMode()?(window.dailyTaskManagerButton?.('project')||''):'')+'<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex justify-between items-center"><h3 class="font-bold">New Company Shared-Work Tasks</h3><span class="text-xs text-slate-500">'+list.length+' visible</span></div><input id="companySearch" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Search tasks" value="'+h(S.search)+'" oninput="companyDailySearch(this.value)">'+
+ return (projectMode()?(window.dailyTaskManagerButton?.('project')||''):'')+'<section class="rounded-xl border bg-white p-4 space-y-3"><div class="flex justify-between items-center"><h3 class="font-bold">New Company Shared-Work Tasks</h3><span class="text-xs text-slate-500">'+list.length+' visible</span></div><input id="companySearch" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Search tasks" value="'+h(S.search)+'" data-live-search="companyDailySearch" oninput="applyLiveSearch(event,companyDailySearch)">'+
  (list.length?list.map(t=>'<div class="border rounded-lg p-3 flex flex-wrap justify-between items-center gap-3"><div><b class="text-sm">'+h(t.title)+'</b><p class="text-xs text-gray-500">'+h(t.department)+' · '+h(t.category)+' · '+h(t.assignee)+' · Due '+h(t.dueDate||'Not set')+'</p><p class="text-xs">'+h(t.requestStatus)+' · '+h(t.status)+' · '+h(t.progress)+'%</p>'+(t.relatedRef?'<p class="text-xs">Related: '+h(t.relatedRef)+'</p>':'')+'</div><div class="flex gap-2 flex-wrap"><button class="'+btn+'" onclick="companyDailyOpenTask(\''+h(t.id)+'\')">Details / Update</button>'+(canAdminDelete()?'<button class="border border-red-200 text-red-700 rounded-lg px-3 py-2 text-xs font-semibold" onclick="companyDailyDeleteTask(\''+h(t.id)+'\')">Delete</button>':'')+'</div></div>').join(''):'<p class="text-sm text-gray-500">No tasks match this search.</p>')+'</section>';
 }
 function requests(){
@@ -653,15 +653,13 @@ window.companyProjectTodoFilter=(field,value)=>{
 window.companyProjectTodoSearch=value=>{
  if(!projectMode())return;
  S.todoSearch=String(value);render();
- const input=document.getElementById('projectTodoSearch');
- if(input){input.focus();try{input.setSelectionRange(value.length,value.length)}catch(_){}}
 };
 window.companyProjectFilterAMTasks=text=>{
  const term=String(text||'').toLowerCase().trim();
  for(const el of document.querySelectorAll('#companyDailyAMTaskList [data-am-task-card]'))el.hidden=!!term&&!String(el.dataset.search||'').includes(term);
 };
 window.companyDailyDate=async value=>{S.date=value;S.selected=[];if(S.ready)await load();else render()};
-window.companyDailySearch=value=>{S.search=value;render();const input=document.getElementById('companySearch');if(input){input.focus();input.setSelectionRange(value.length,value.length)}};
+window.companyDailySearch=value=>{S.search=value;render()};
 window.companyProjectQuickTask=async ev=>{
  ev.preventDefault();
  if(!projectMode()||S.actor?.department!=='Project')return say('Project staff only',true);

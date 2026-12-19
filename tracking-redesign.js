@@ -1198,7 +1198,7 @@ async function confirmSuperAdminInvoiceDelete(e,id) {
         </div>
 
         <div class="relative mb-3">
-          <input class="lr-input pl-10" value="${esc(ui.salesSearch)}" oninput="setSalesSearch(this.value)" placeholder="Search Invoice, Customer, Item Name, Code...">
+          <input class="lr-input pl-10" value="${esc(ui.salesSearch)}" data-live-search="setSalesSearch" oninput="applyLiveSearch(event,setSalesSearch)" placeholder="Search Invoice, Customer, Item Name, Code...">
           <span class="absolute left-3 top-2.5 text-gray-400">⌕</span>
         </div>
 
@@ -1664,7 +1664,7 @@ async function confirmSuperAdminInvoiceDelete(e,id) {
         ).map(([v,l])=>`<button class="lr-tab ${ui.trackingTab===v?'active':''}" onclick="setTrackingTab('${v}')">${l}</button>`).join('')}
       </div>
       <div class="relative mb-5">
-        <input class="lr-input pl-10" value="${esc(ui.trackingSearch)}" oninput="setTrackingSearch(this.value)" placeholder="${ui.trackingTab==='po_items'?'Search PO, customer, supplier, item, brand, Code...':'Search Order, Client, Item, Brand, Code...'}">
+        <input class="lr-input pl-10" value="${esc(ui.trackingSearch)}" data-live-search="setTrackingSearch" oninput="applyLiveSearch(event,setTrackingSearch)" placeholder="${ui.trackingTab==='po_items'?'Search PO, customer, supplier, item, brand, Code...':'Search Order, Client, Item, Brand, Code...'}">
         <span class="absolute left-3 top-2.5 text-gray-400">⌕</span>
       </div>
       ${body}`;

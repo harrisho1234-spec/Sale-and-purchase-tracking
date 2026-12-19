@@ -2020,7 +2020,7 @@
     document.getElementById('content').innerHTML=`<div class="max-w-[1550px] mx-auto">
       <div class="inv-tabs">${tabs().map(([v,l,b])=>`<button class="inv-tab ${inv.tab===v?'active':''}" onclick="setInventoryTab('${v}')">${l}${b?`<span class="inv-tab-badge">${Number(b).toLocaleString()}</span>`:''}</button>`).join('')}</div>
       <div class="inv-toolbar">
-        <input class="inv-search" value="${esc(inv.search)}" oninput="setInventorySearch(this.value)" placeholder="${esc(searchPlaceholder)}">
+        <input class="inv-search" value="${esc(inv.search)}" data-live-search="setInventorySearch" oninput="applyLiveSearch(event,setInventorySearch)" placeholder="${esc(searchPlaceholder)}">
         <div>${topActions()}</div>
       </div>
       <div id="inventoryBody"></div>
@@ -3067,15 +3067,21 @@
       if(role()!=='stock_controller')return previousRenderProducts.apply(this,arguments);
       await loadCore(true);
       state.productQuery=state.productQuery||'';
-      const s=String(state.productQuery||'').toLowerCase();
-      const rows=inv.balances.filter(taxProductMatches).filter(p=>!s||[p.code,p.item_name,p.brand,p.class].filter(Boolean).join(' ').toLowerCase().includes(s));
       document.getElementById('content').innerHTML=`
         <div class="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between mb-4">
           <input id="stockControllerProductSearch" value="${esc(state.productQuery||'')}" oninput="stockControllerProductSearch(this.value)" class="border rounded-xl px-4 py-2 w-full max-w-md" placeholder="Search code, item, brand...">
           <button onclick="go('stock-inventory')" class="px-4 py-2 border border-blue-200 bg-blue-50 text-blue-700 rounded-xl text-sm font-semibold">Open Stock & Inventory</button>
         </div>
         <div class="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800 mb-4"><b>Stock Controller view:</b> product identity and inventory quantities only. Confidential costing and commercial pricing controls are not shown here.</div>
-        <div class="text-xs text-gray-400 mb-3">${rows.length.toLocaleString()} products</div>
+        <div id="stockControllerProductsResults">${stockControllerProductResults()}</div>
+      `;
+    };
+  }
+
+  function stockControllerProductResults(){
+    const s=String(state.productQuery||'').toLowerCase();
+    const rows=inv.balances.filter(taxProductMatches).filter(p=>!s||[p.code,p.item_name,p.brand,p.class].filter(Boolean).join(' ').toLowerCase().includes(s));
+    return `<div class="text-xs text-gray-400 mb-3">${rows.length.toLocaleString()} products</div>
         <div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
           ${rows.slice(0,900).map(p=>`<button onclick="openProductStockHistory('${p.product_id}')" class="card rounded-2xl p-4 flex gap-4 text-left hover:shadow-md transition w-full">
             <div class="w-20 h-20 rounded-xl bg-gray-100 overflow-hidden shrink-0">${p.image_url?`<img loading="lazy" decoding="async" src="${esc(p.image_url)}" class="w-full h-full object-cover">`:'<div class="w-full h-full flex items-center justify-center text-[9px] text-gray-400">No image</div>'}</div>
@@ -3093,12 +3099,12 @@
         </div>
         ${rows.length>900?'<div class="mt-4 text-center text-xs text-gray-400">Showing first 900 results. Use search to narrow the list.</div>':''}
       `;
-    };
   }
 
   window.stockControllerProductSearch=function(v){
     state.productQuery=v||'';
-    return window.renderProducts();
+    const results=document.getElementById('stockControllerProductsResults');
+    if(results)results.innerHTML=stockControllerProductResults();
   };
 
   function taxLiveSignature(){
