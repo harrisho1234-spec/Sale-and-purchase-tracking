@@ -178,7 +178,7 @@ function controls(){
  field('Staff',select('person',[['All','All assigned staff'],...people]))+
  field('Status',select('status',[['Active','Active'],['Overdue','Overdue'],['Blocked','Blocked'],['In Progress','In progress'],['Not Started','Not started'],['All','All statuses']]))+
  field('Priority',select('priority',[['All','All priorities'],['Urgent','Urgent'],['High','High'],['Medium','Medium'],['Low','Low']]))+
- field('Search tasks','<input class="mt-1 block w-full rounded-lg border border-stone-200 px-2.5 py-2 text-xs" value="'+esc(VIEW.search)+'" oninput="companyLegacySearch(this.value)" placeholder="Task, project, person…" aria-label="Search connected tasks">')+
+ field('Search tasks','<input class="mt-1 block w-full rounded-lg border border-stone-200 px-2.5 py-2 text-xs" value="'+esc(VIEW.search)+'" data-live-search="companyLegacySearch" oninput="applyLiveSearch(event,companyLegacySearch)" placeholder="Task, project, person…" aria-label="Search connected tasks">')+
  field('Rows',select('perPage',[[10,'10 rows'],[20,'20 rows'],[40,'40 rows']]))+
  '</div>';
 }
@@ -272,8 +272,6 @@ window.companyLegacySearch=value=>{
  VIEW.search=String(value||'');VIEW.page=1;
  if(state.page!=='company-daily')return;
  window.companyDailyLegacyRender?.();
- const input=document.querySelector('input[aria-label="Search connected tasks"]');
- if(input){input.focus();input.setSelectionRange(value.length,value.length)}
 };
 window.companyLegacyPage=delta=>{VIEW.page+=delta;window.companyDailyLegacyRender?.()};
 window.companyLegacyQuick=status=>{VIEW.status=status;VIEW.page=1;window.companyDailyLegacyRender?.()};

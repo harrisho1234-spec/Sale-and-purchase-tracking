@@ -196,7 +196,7 @@ function drawTodo(){
   (alerts.length?'<div class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800"><b>'+alerts.length+' assigned task(s) need action</b> · '+
    assigned.filter(due).length+' overdue · '+assigned.filter(t=>t.approval_status==='Changes Requested').length+' revision requests</div>':'')+
   '<div class="bg-white border border-slate-200 rounded-xl p-3 grid grid-cols-2 lg:grid-cols-5 gap-2">'+
-   '<input id="mktFilter" value="'+h(DATA.filter)+'" placeholder="Search tasks" oninput="marketingFilter(this.value)" class="col-span-2 lg:col-span-1 border rounded-lg px-3 py-2 text-sm min-w-0" aria-label="Search Marketing tasks">'+
+   '<input id="mktFilter" value="'+h(DATA.filter)+'" placeholder="Search tasks" data-live-search="marketingFilter" oninput="applyLiveSearch(event,marketingFilter)" class="col-span-2 lg:col-span-1 border rounded-lg px-3 py-2 text-sm min-w-0" aria-label="Search Marketing tasks">'+
    '<select onchange="marketingTodoStaff(this.value)" aria-label="Marketing staff filter" class="border rounded-lg px-3 py-2 text-xs bg-white" '+(view==='unassigned'?'disabled':'')+'>'+
     '<option value="All">All staff</option>'+people.map(p=>'<option value="'+h(p.id)+'" '+(DATA.todoStaffFilter===String(p.id)?'selected':'')+'>'+h(p.name||'Marketing staff')+'</option>').join('')+'</select>'+
    '<select id="mktStatusFilter" onchange="marketingTodoSetStatus(this.value)" aria-label="Status filter" class="border rounded-lg px-3 py-2 text-xs bg-white">'+
@@ -1036,7 +1036,7 @@ window.go=async function(page){
 };
 window.marketingTab=changeTab;
 window.refreshMarketing=fetchMarketing;
-window.marketingFilter=function(s){const pos=document.getElementById('mktFilter')?.selectionStart||s.length;DATA.filter=s;drawTodo();const el=document.getElementById('mktFilter');if(el){el.focus();el.setSelectionRange(pos,pos);}};
+window.marketingFilter=function(s){DATA.filter=s;drawTodo()};
 window.marketingDate=function(v){DATA.date=v;DATA.dailyDraftIds=[];DATA.dailyUnplannedIds=[];drawDaily();};
 window.marketingTodoSetStatus=function(v){DATA.todoStatus=v;drawTodo();};
 window.marketingTodoSetPriority=function(v){DATA.todoPriority=v;drawTodo();};

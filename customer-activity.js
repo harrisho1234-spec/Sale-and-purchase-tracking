@@ -224,7 +224,7 @@
     return `<div class="card rounded-2xl p-4 mb-4">
       <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
         <div class="flex flex-col sm:flex-row gap-2 flex-1">
-          <input value="${esc(activityState.search)}" oninput="setActivitySearch(this.value)" class="border rounded-xl px-4 py-2.5 bg-white w-full sm:max-w-[340px]" placeholder="Search customer, phone, interest, remark...">
+          <input value="${esc(activityState.search)}" data-live-search="setActivitySearch" oninput="applyLiveSearch(event,setActivitySearch)" class="border rounded-xl px-4 py-2.5 bg-white w-full sm:max-w-[340px]" placeholder="Search customer, phone, interest, remark...">
           <select onchange="setActivityBusiness(this.value)" class="border rounded-xl bg-white px-3 py-2.5 text-sm">
             <option value="all">All Business</option>
             <option value="RK" ${activityState.business==='RK'?'selected':''}>LP Home · RK</option>
@@ -312,8 +312,7 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
         ${activityKpi("L'Imperial Luxury · TK",summary.tk,'Total loaded entries')}
       </div>
       ${activityToolbar()}
-      ${activityRowsHtml(pageRows)}
-      ${activityPager(filtered)}
+      <div id="customerActivityResults">${activityRowsHtml(pageRows)}${activityPager(filtered)}</div>
     `;
   }
   async function loadActivitySalesUsers(){
@@ -1005,7 +1004,13 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
     };
   };
 
-  window.setActivitySearch=function(v){activityState.search=v;activityState.page=1;renderActivityBody()};
+  window.setActivitySearch=function(v){
+    activityState.search=v;activityState.page=1;
+    const results=document.getElementById('customerActivityResults');
+    if(!results)return renderActivityBody();
+    const filtered=filteredActivityRows();
+    results.innerHTML=activityRowsHtml(activityPageRows(filtered))+activityPager(filtered);
+  };
   window.setActivityBusiness=function(v){activityState.business=v;activityState.page=1;renderActivityBody()};
   window.setActivityStatus=function(v){activityState.status=v;activityState.page=1;renderActivityBody()};
   window.setActivityDateRange=function(v){activityState.dateRange=v;activityState.page=1;renderActivityBody()};
