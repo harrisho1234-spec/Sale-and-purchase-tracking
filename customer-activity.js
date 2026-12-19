@@ -462,7 +462,7 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
       <div class="md:col-span-2 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-[11px] text-blue-700">${isOnline
         ?'Type the customer name to search existing registered customers/CRM leads. If the customer already belongs to another Sales Rep, you may still record the inquiry; ownership stays with the original Sales Rep. An unassigned lead can be claimed only with a valid phone number.'
         :'Type the customer name to search existing registered customers/CRM leads. If the customer already belongs to another Sales Rep, you may still record the showroom visit; ownership stays with the original Sales Rep. An unassigned visitor can be claimed only with a valid phone number.'}</div>
-      <button class="md:col-span-2 bg-[#211d18] text-white rounded-xl py-3 font-semibold">${row?'Save Changes':'Save '+esc(activityTypeLabel(activityState.type))}</button>
+      <button type="submit" class="md:col-span-2 bg-[#211d18] text-white rounded-xl py-3 font-semibold">${row?'Save Changes':'Save '+esc(activityTypeLabel(activityState.type))}</button>
     </form>`;
   }
   window.openNewCustomerActivity=function(){
@@ -859,8 +859,26 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
       hint.textContent='Unassigned is allowed. A valid phone lets the system identify the customer and prevent duplicate ownership.';
     }
   };
+  const activeCustomerActivitySaves=new WeakSet();
   async function saveCustomerActivity(e,row){
     e.preventDefault();
+    const form=e.currentTarget||e.target;
+    if(!form||activeCustomerActivitySaves.has(form))return;
+    activeCustomerActivitySaves.add(form);
+    const button=form.querySelector('button[type="submit"]');
+    const originalText=button?.textContent;
+    if(button){button.disabled=true;button.textContent='Saving...'}
+    try{
+      return await persistCustomerActivity(row);
+    }catch(err){
+      showToast(err?.message||'Could not confirm this save. Check the activity list before trying again.','err');
+    }finally{
+      activeCustomerActivitySaves.delete(form);
+      if(button){button.disabled=false;button.textContent=originalText}
+    }
+  }
+
+  async function persistCustomerActivity(row){
 
     // Exact phone identity is authoritative even if the user never left the phone field.
     if(activityHasContactNumber()&&!activitySelectedIdentity){
@@ -890,7 +908,6 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
       p_selected_customer_id:activitySelectedIdentity?.customer_id||null,
       p_selected_lead_id:activitySelectedIdentity?.lead_id||null
     };
-    const btn=e.target.querySelector('button');if(btn){btn.disabled=true;btn.textContent='Saving...'}
     // A reported Buy by Sales atomically saves the activity and links/requests
     // Customer Master. Reuse the existing phone/ownership/Pending Review rules.
     const buyAuto=args.p_status==='Buy'&&(state.profile?.role||'')==='sales';
@@ -901,7 +918,6 @@ ${activityAllowed()?`          <select onchange="setActivityStatus(this.value)" 
     else if(row)res=await db.rpc('update_customer_activity_v3',{p_id:row.id,...args});
     else res=await db.rpc('create_customer_activity_v3',{p_activity_type:activityState.type,...args});
     if(res.error){
-      if(btn){btn.disabled=false;btn.textContent=row?'Save Changes':'Save'}
       return showToast(res.error.message,'err');
     }
     let assignmentError=null;
