@@ -169,7 +169,8 @@ function render(){
  root().innerHTML=header()+body+'</section>';
 }
 function daily(){
- const report=current(),my=mine(),submitted=report?.amStatus==='Submitted';
+ const report=current(),submitted=report?.amStatus==='Submitted';
+ const my=mine().filter(t=>submitted||t.status!=='Cancelled');
  // New Project plans start with no tasks checked; avoid silently selecting old / duplicated To-Dos.
  if(!projectMode()&&!submitted&&!S.selected.length)S.selected=my.filter(t=>!['Completed','Cancelled'].includes(t.status)).map(x=>x.id);
  const chosen=submitted?report.taskIds:S.selected;
@@ -188,7 +189,7 @@ function daily(){
  (projectMode()?'<div class="flex flex-wrap items-center gap-2"><button type="button" class="'+btn+'" onclick="companyDailyOpenTask()">+ Add New Task</button><input type="search" id="companyDailyTaskFinder" class="border rounded-lg p-2 text-sm flex-1 min-w-[180px]" placeholder="Find an existing task" oninput="companyProjectFilterAMTasks(this.value)"></div>':'')+
  (projectMode()?(window.dailyTaskManagerButton?.('project')||''):'')+
  '<div id="companyDailyAMTaskList" class="grid gap-2">'+((submitted&&projectMode()?extraItems:my).length?(submitted&&projectMode()?extraItems:my).map(t=>'<label data-am-task-card data-search="'+h((t.title+' '+t.category+' '+(t.relatedRef||'')).toLowerCase())+'" class="flex gap-3 items-start rounded-lg border p-3 text-sm"><input type="checkbox" class="mt-1" data-company-am value="'+h(t.id)+'" '+(chosen.includes(t.id)?'checked':'')+' '+(submitted&&!approvedEdit?'disabled':'')+'><span><b>'+h(t.title)+'</b><small class="block text-gray-500">'+h(t.category)+' · '+h(t.department)+' · '+h(t.priority)+(projectMode()&&submitted&&chosen.includes(t.id)?' · '+(originalIds.has(t.id)?'Original':'Additional'):'')+'</small>'+(projectMode()?'<small class="block text-gray-400 text-[10px]">Task record '+h(String(t.id||'').slice(0,8))+'</small>':'')+'</span></label>').join(''):'<p class="text-sm text-gray-500">No approved tasks assigned. Create a task or request work support first.</p>')+'</div>'+(projectMode()&&submitted?'</details>':'')+
- (!submitted?'<button type="button" class="'+solid+'" onclick="companyDailySubmitAM()">Submit Morning Plan</button>':'<p class="text-xs text-green-700">Morning Plan submitted · '+chosen.length+' tasks linked</p>')+
+ (!submitted?'<button type="button" class="'+solid+'" onclick="companyDailySubmitAM(this)">Submit Morning Plan</button>':'<p class="text-xs text-green-700">Morning Plan submitted · '+chosen.length+' tasks linked</p>')+
  (projectMode()&&submitted?'<div class="flex flex-wrap gap-2 items-center text-xs"><span class="px-3 py-2 rounded-lg bg-amber-50"><b>Manager AM review:</b> '+h(!report.amReviewStatus||report.amReviewStatus==='Pending Review'?'Not reviewed (optional)':report.amReviewStatus)+'</span>'+
  (report.amManagerComment?'<span class="text-amber-800">Manager: '+h(report.amManagerComment)+'</span>':'')+
  (approvedEdit?'<button type="button" class="'+solid+'" onclick="companyProjectSaveAMEdit()">Save Approved Morning Plan Changes</button>':
@@ -688,11 +689,51 @@ window.companyDailyAllowLate=async id=>{
  if(!confirm('Allow late Evening Result for this Project report? This decision will be recorded in the audit.'))return;
  try{await api('company_allow_late_pm',{id});say('Late submission authorized');await load()}catch(e){say(e.message,true)}
 };
-window.companyDailySubmitAM=async()=>{
- const ids=[...root().querySelectorAll('[data-company-am]:checked')].map(x=>x.value);
+let submittingCompanyAM=false;
+window.companyDailySubmitAM=async(button)=>{
+ if(submittingCompanyAM)return;
+ const checks=[...root().querySelectorAll('#companyDailyAMTaskList [data-company-am]:checked:not(:disabled)')];
+ const ids=[...new Set(checks.map(x=>x.value))];
  if(!ids.length)return say('Choose at least one approved task',true);
- if(!confirm('Submit Morning Plan with '+ids.length+' task(s)?'))return;
- try{await api('company_submit_am',{date:S.date,taskIds:ids});say('Morning Plan submitted');S.selected=[];await load()}catch(e){say(e.message,true)}
+ if(ids.length>25)return say('Choose no more than 25 tasks',true);
+ // A search can hide checked cards. Never send a selection the user cannot see.
+ if(checks.some(x=>x.closest('[data-am-task-card]')?.hidden))
+  return say('Some selected tasks are hidden by search. Clear the search and review the checked tasks before submitting.',true);
+ const date=S.date,project=projectMode();
+ submittingCompanyAM=true;
+ if(button)button.disabled=true;
+ try{
+  let selected=ids.map(taskById);
+  if(project){
+   const fresh=await api('company_list');
+   if(state.page!==PAGE||date!==S.date||(button&&!button.isConnected))return;
+   if(String(fresh.actor?.id||'')!==String(S.actor?.id||'')||!fresh.actor?.id)
+    throw Error('Your Daily Work session changed. Refresh before submitting.');
+   if((fresh.daily||[]).some(r=>r.date===date&&String(r.userId)===String(fresh.actor.id)&&r.amStatus==='Submitted')){
+    S.selected=[];await load();return say('A Morning Plan is already saved for '+date+'.');
+   }
+   const eligible=new Map((fresh.tasks||[]).filter(t=>String(t.assigneeId)===String(fresh.actor.id)&&t.requestStatus==='Approved'&&!t.archivedAt&&!t.deletedAt&&t.status!=='Cancelled').map(t=>[String(t.id),t]));
+   const invalid=ids.filter(id=>!eligible.has(id));
+   if(invalid.length){
+    const labels=invalid.map(id=>taskById(id)?.title||'Unavailable task');
+    S.selected=ids.filter(id=>eligible.has(id));await load();
+    return say('Not submitted. These selected tasks are no longer eligible: '+labels.join(', ')+'. Review the refreshed list and submit again.',true);
+   }
+   selected=ids.map(id=>eligible.get(id));
+  }
+  const summary=selected.map(t=>t?.title||'Task').map(t=>'• '+t).join('\n');
+  if(!confirm('Submit Morning Plan with '+ids.length+' task(s)?'+(project?'\n\n'+summary:'')))return;
+  await api('company_submit_am',{date,taskIds:ids});
+  say('Morning Plan submitted');S.selected=[];await load();
+ }catch(e){
+  if(project&&e.message==='Selected tasks must be approved and assigned to you'){
+   S.selected=ids;await load();
+   say('The server rejected the selected tasks even though they passed the latest task check. Nothing was submitted. Selected: '+ids.map(id=>taskById(id)?.title||'Unavailable task').join(', ')+'.',true);
+  }else say(e.message,true);
+ }finally{
+  submittingCompanyAM=false;
+  if(button?.isConnected)button.disabled=false;
+ }
 };
 window.companyDailySubmitPM=async()=>{
  const results=[...root().querySelectorAll('[data-company-pm]')].map(row=>({id:row.dataset.companyPm,status:row.querySelector('[data-pm="status"]')?.value,result:row.querySelector('[data-pm="result"]')?.value,nextStep:row.querySelector('[data-pm="nextStep"]')?.value,...(projectMode()?{dependencyParty:row.querySelector('[data-pm="dependencyParty"]')?.value,reason:row.querySelector('[data-pm="reason"]')?.value,nextDate:row.querySelector('[data-pm="nextDate"]')?.value}:{})}));
